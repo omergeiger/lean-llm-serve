@@ -2,7 +2,7 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | hosting, engine, model, idle/wake behavior (FR-27, CR-1) | 2026-11-20 | pending (Gate 2 answers round 1: GQ-1 not approved, budget $50 / target $20, GPU stop-on-idle lean, W4 preferred, GCP billing closed) |
+| Accepted | full | hosting, engine, model, idle/wake behavior (FR-27, CR-1) | 2026-11-20 | Gate 2 answers round 2: GQ-1 (option A), GQ-8 (W4, CR-1 closed), GQ-10 (no CPU fallback), GQ-12 (option A) |
 
 ## Context
 - 3-5 tok/s CPU rejected. Budget up to $50/month, target about $20, money to compute only; VM preferred; lean footprint and portability stand (Gate 2 answers round 1).
@@ -10,7 +10,7 @@
 - Prices (checked 2026-11-20), tok/s sources, sizing, per-use-case times: [design.md sections 5, 6, 13](../design.md). "Typical" = 45 GPU-awake hours/month.
 
 ## PRD Requirements Served
-FR-1, FR-3, FR-5, FR-6, FR-8, FR-26, FR-27, FR-30, FR-31, NFR-3, NFR-4, NFR-6, NFR-7, NFR-9 (needs v3 wording), A-4 (PRD v2)
+FR-1, FR-3, FR-5, FR-6, FR-8, FR-21 (wake limits), FR-26, FR-27, FR-30, FR-31, NFR-3, NFR-4, NFR-6, NFR-7, NFR-9, A-4 (PRD v4)
 
 ## Reference Use Cases Affected
 - DebatingAgents: helps (A) - moderator decision about 2 s warm, streamed turns start under 1 s; first turn after idle waits the cold start.
@@ -42,23 +42,36 @@ All: llama.cpp `llama-server` (CUDA build on GPU, CPU build on D), SQLite on the
 | **W4 split gateway** | free gateway VM | RunPod Restricted key on the gateway | $0 (Oracle Always Free, egress free both ways) | P0 waits in queue (up to 300 s) through warm-up; P1 gets `model_warming` + retry-after; stable URL with T1 |
 
 - **W4 design** ([design.md 5.2](../design.md)): gateway creates the pod with a per-wake engine key, terminates it after 15 idle min or 8 h awake, reaps orphans at boot. Cold start about 1.5-4 min. Engine link: provider HTTPS proxy, always streamed (100 s proxy limit).
-- **W4 flags:** two hosts, two providers (NFR-9/FR-31 need v3 wording); Oracle may reclaim an idle Always Free VM; A1 capacity can be scarce; the RunPod key cannot be limited to one pod (bounded by the credit).
-- **CPU fallback while waking:** possible (Qwen3-4B, 6-9 tok/s) but not recommended: a second model is a PRD non-goal and a CPU TextAuditAI call takes as long as the cold start.
+- **W4 flags:** two hosts, two providers (as PRD v4 NFR-9/FR-31); Oracle may reclaim an idle Always Free VM; A1 capacity can be scarce; the RunPod key cannot be limited to one pod (bounded by the credit).
+- **CPU fallback while waking:** not in M1 (GQ-10); the composite-`Engine` seam stays.
+- Provider background (plain language, open items resolved): [human-briefs/providers.md](../human-briefs/providers.md).
 
 ## M2 Impact
 - Eases M2: an always-on gateway is where an agent runtime, memory store and tool runner can live while the GPU sleeps; Qwen3-30B-A3B-2507 is tool-call trained with 262k native context.
 - Extension point: yes, an `EngineHost` interface (`wake`, `sleep`, `status`) next to `Engine`, with `runpod`, `static` and `mock` built in M1; `aws-ec2` or `gcp-gce` later by adding one class.
 
 ## Recommendation
-A with W4: the only option meeting NFR-3/NFR-4 warm near $14 typical, with a provider-enforced prepaid cap and no extra component, and a stable HTTPS URL with FR-8 errors while the GPU sleeps. If the VM preference is firm, B (NFR-3 risk) or C (about $24). Approve the 18.6 GB weight download to the cloud volume (D7).
+A with W4: the only option meeting NFR-3/NFR-4 warm near $14 typical, with a provider-enforced prepaid cap and no extra component, and a stable HTTPS URL with FR-8 errors while the GPU sleeps. If the VM preference is firm, B (NFR-3 risk) or C (about $24). The 18.6 GB weight download to the cloud volume is approved (D7, see Decision).
 
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
 |---|---|---|---|---|
 | S3 | security-engineer | Engine never reachable without auth; firewall 443 (80 for ACME); non-root; no Docker socket | Accepted, adapted | Gateway as before; engine now remote: per-wake `--api-key` over the provider's HTTPS proxy (design section 8) |
 | S2 (part) | security-engineer | Host-level max-uptime power-off | Accepted | Gateway terminates the pod after 8 h awake; prepaid balance bounds a gateway failure |
+| S11 | security-engineer | Wake correctness: single-flight, adopt/terminate after create errors, wake timeout | Accepted | Cheap and prevents duplicate or orphan billed pods (design 5.2) |
+| S12 | security-engineer | P1 forced-wake abuse: wake and awake limits | Accepted | Approved as GQ-11 A (design 7.3) |
+| S14 | security-engineer | Proxy and GPU host see plaintext; reword P1 promise | Accepted | Approved as GQ-12 A: "not stored by the service" plus onboarding disclosure |
+| S16 | security-engineer | Gateway single point: reconcile, key-hash export, pod-side TTL, external uptime check | Accepted in part | Reconcile, `lls keys export` and rebuild runbook accepted; external uptime monitor rejected (third-party account, D3; credit bounds loss, RunPod low-balance email is the external detector) |
+| S20 | security-engineer | Pin GGUF SHA-256 and image digest | Accepted | One config value; hash checked once after download (design 5.1) |
 
 ## Disputed - for Human Decision
 (none)
 
 ## Decision
+
+- **Chosen:** option A (GQ-1). W4 split hosting: Oracle Cloud Always Free A1 gateway, always on; RunPod **Secure Cloud** RTX A5000 24 GB pod created on wake and terminated when idle (never Community Cloud); Qwen3-30B-A3B-Instruct-2507 Q4_K_M on llama.cpp; GPU fallback order A5000, 3090, A40, L4 (design 5.2). The pod being a container, not a VM, is accepted.
+- **D7:** the 18.6 GB weight download to the RunPod network volume is approved (never to the Mac or the repo).
+- **Wake (GQ-8, CR-1 closed):** `IDLE_MINUTES=15`, cold-start limit 5 min (NFR-6), `HOST_MAX_UPTIME_H=8`, all configurable; while waking P0 waits in the queue (up to 300 s), P1 gets `model_warming` with retry-after.
+- **No CPU fallback in M1 (GQ-10);** seam kept.
+- **Engine link (GQ-12 A):** accepted with disclosure that RunPod's proxy and GPU host see prompts in plaintext while processing; end-to-end TLS to the pod is a ready follow-up, not M1.
+

@@ -2,7 +2,7 @@
 
 | Version | Status | Date |
 |---|---|---|
-| v3 | Awaiting approval | 2026-11-20 |
+| v4 | Approved v4 | 2026-11-20 |
 
 ## 1. Objective
 
@@ -14,7 +14,7 @@ The owner runs several personal LLM applications that all call a closed, hosted 
 |---|---|---|
 | **Admin (owner)** | The person who funds and runs the service and builds the reference apps. All reference apps use admin keys. | Their requests always run first. Structured JSON output they can rely on. A hard cap on spend. A simple way to add, change and revoke invited users. Visibility into usage and cost. Prompt and completion content kept 30 days for debugging. |
 | **Admin as operator** | The same person doing operations. | Deploy and tear down from one runbook. Set the model, limits, retention and keys through configuration, with no code changes. A health and readiness view. Idle cost kept low (idle shutdown). |
-| **Invited user** | Up to 10 people the admin knows personally, each with a hand-issued key. Can grow to 50, or 100 at most, through configuration only. | A documented OpenAI-compatible API with an API key. Served when there is spare capacity. Clear errors when they are rate-limited, over quota or the queue is busy, with a hint about when to retry. Fair treatment among invited users. Their prompts and completions are never stored. |
+| **Invited user** | Up to 10 people the admin knows personally, each with a hand-issued key. Can grow to 50, or 100 at most, through configuration only. | A documented OpenAI-compatible API with an API key. Served when there is spare capacity. Clear errors when they are rate-limited, over quota or the queue is busy, with a hint about when to retry. Fair treatment among invited users. Their prompts and completions are not stored by the service, and they are told up front that prompts are processed by a third-party GPU provider. |
 | **App developer** | The admin, wiring a reference app to the service. | An API shape stock client libraries already speak, so moving an app to the service is mostly a change of base URL, key and model name. |
 
 A future open-link user persona (anyone with a shared link) is out of scope for M1. See section 11.
@@ -75,7 +75,7 @@ M1 is LLM serving only:
 2. A two-tier priority queue: P0 (admin) always first, P1 (invited users) on spare capacity.
 3. Per-user identity through hand-issued API keys, each mapped to a tier, quotas and a retention rule. Up to 10 invited keys at launch, configurable up to 100.
 4. Usage tracking, per-key quotas and a global cost guard enforced as product rules.
-5. Per-tier content retention: admin content kept 30 days, invited-user content never stored, metadata kept 30 days for all.
+5. Per-tier content retention: admin content kept 30 days, invited-user content not stored by the service, metadata kept 30 days for all.
 6. Idle shutdown after a configurable number of minutes, with cold starts accepted.
 7. A mock engine so everything runs and is tested on a GPU-less Mac.
 8. Packaging and a runbook the human uses to deploy to the gateway host and the engine host of the chosen providers (up to two) (agents never deploy).
@@ -107,7 +107,7 @@ M1 is LLM serving only:
 - **US-7:** As an invited user, I want clear errors with a retry hint when I am over quota or the service is busy with admin work so that my client can back off correctly.
 - **US-8:** As the app developer, I want an OpenAI-compatible API so that moving an app over is mostly a configuration change with a stock client library.
 - **US-9:** As the admin, I want the stored content of my requests for 30 days so that I can debug bad outputs from my apps.
-- **US-10:** As an invited user, I want my prompts and completions never stored so that I can trust the service with my text.
+- **US-10:** As an invited user, I want my prompts and completions not stored by the service, and to be told that prompts are processed by a third-party GPU provider, so that I can trust the service with my text.
 - **US-11:** As the operator, I want the service to shut down when idle and come back on demand so that I do not pay for an idle GPU.
 - **US-12:** As a contributor, I want the whole service to run and pass its tests on a GPU-less laptop with a mock engine so that development needs no cloud resources.
 
@@ -146,13 +146,14 @@ Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the des
 **Usage and cost**
 
 - **FR-20 (Must):** For each key, the service records the request count, input and output tokens, queue wait time and generation time. Outcomes are recorded too, including rejections by reason. These counters survive a service restart. *Serves: admin.*
-- **FR-21 (Must):** Per-key quotas are enforced: requests per minute and tokens per day. Defaults for invited keys are 10 requests per minute and 100,000 tokens per day. Admin keys have no per-key quota by default. Every limit is configurable globally per tier and per key. A request over quota is rejected with the quota error and the time the quota resets. *Serves: invited users, admin.*
-- **FR-22 (Must):** Spend is limited in two layers. **Layer 1 (external cap):** a monthly hard cap of $20 is set in advance outside the service, enforced by the provider or the billing arrangement (for example prepaid credit with auto-pay off, or a provider action that stops the billed host). The cap value is configurable up to a ceiling of $50/month, and overshoot past the configured cap must stay within 10% (for example $22 on $20); the deployment's worst-case overshoot is stated in the cost ADR. **Layer 2 (service meter):** the service tracks estimated spend for the current month (including idle hosting and engine-awake time) against the same cap, with a warn threshold at 70% and an invited-user (P1) cutoff at 85%, both configurable. At the warn threshold, a status appears in the usage report and the readiness response. At the P1 cutoff, P1 requests are refused with the budget error and P0 continues. At 100% (behavior A1), the service refuses all new generation, admin included, with the budget error and a retry-after hint, lets running requests finish within their limits and releases the billed engine host. Whether the always-up, $0 gateway stays up at the cap to return that error (instead of callers seeing connection failures) is **pending the human's decision GQ-9**; this PRD does not assume it. In no case are admin requests refused while invited ones are served. *Serves: admin.*
+- **FR-21 (Must):** Per-key quotas are enforced: requests per minute and tokens per day. Defaults for invited keys are 10 requests per minute and 100,000 tokens per day. Admin keys have no per-key quota by default. Every limit is configurable globally per tier and per key. A request over quota is rejected with the quota error and the time the quota resets. **P1 wake limits:** each invited (P1) key may trigger at most 2 engine-host wakes per day (using an already-awake engine host does not count; failed or cancelled wakes do count), and P1 traffic as a whole has an awake allowance of about 2 hours of engine-host time per day. Once the allowance is used up, P1 requests get `rate_limit_exceeded` with a retry-after at the next day, and P1 requests no longer extend the idle timer. Admin (P0) keys are exempt from both limits; only the monthly cap (FR-22) and the maximum awake time `HOST_MAX_UPTIME_H` (FR-27) apply to them. Every wake is audit-logged with the triggering key ID, and engine-host GPU-seconds are counted per key. Every figure is configuration with no code change: wakes per key per day, the P1 awake allowance, `IDLE_MINUTES`, `HOST_MAX_UPTIME_H` and the 70/85/100% budget stage thresholds. *Serves: invited users, admin.*
+- **FR-22 (Must):** Spend is limited in two layers. **Layer 1 (external cap):** a monthly hard cap of $20 is set in advance outside the service, enforced by the provider or the billing arrangement (for example prepaid credit with auto-pay off, or a provider action that stops the billed host). The cap value is configurable up to a ceiling of $50/month, and overshoot past the configured cap must stay within 10% (for example $22 on $20); the deployment's worst-case overshoot is stated in the cost ADR. **Layer 2 (service meter):** the service tracks estimated spend for the current month (including idle hosting and engine-awake time) against the same cap, with a warn threshold at 70% and an invited-user (P1) cutoff at 85%, both configurable. At the warn threshold, a status appears in the usage report and the readiness response. At the P1 cutoff, P1 requests are refused with the budget error and P0 continues. At 100% (behavior A1, refined by GQ-9 option a), the gateway stays up and refuses all new generation, P0 and P1, with `budget_cap_reached` and a retry-after at the start of the next month; running requests finish within `REQUEST_TIMEOUT_S`; the cap state is persisted so it survives a restart; and the GPU engine host (pod) is terminated. In no case are admin requests refused while invited ones are served. *Serves: admin.*
 - **FR-23 (Must):** The operator can get a usage report per key and in total, for a chosen day or month, as JSON, including the current cost estimate and both thresholds. *Serves: admin.*
+- **FR-34 (Must):** The service emails the admin when the in-service meter (FR-22 layer 2) crosses each budget stage: warn (70%), P1 cutoff (85%) and cap (100%). At most one email is sent per stage per month, with no repeats. Each email states the stage, the month-to-date cost estimate, the cap, and what happens next (for example, how to raise the cap). The recipient and every delivery setting (for example `ALERT_EMAIL_TO`, the sender and the SMTP settings) come from environment variables listed in `.env.example`; no real address or credential is in the repository. Alerts are off when the recipient is empty, and local tests use a mock sender. A failed email is logged and retried a few times, and never blocks or changes request handling or the cap. *Serves: admin.*
 
 **Data retention**
 
-- **FR-24 (Must):** Retention is set per tier in configuration. Defaults: P0 stores prompt and completion content for 30 days for debugging; P1 never stores prompt or completion content anywhere (not in logs, stores or error reports); request metadata (time, key ID, tier, model, token counts, queue wait, duration, outcome) is kept 30 days for every tier. Data past its retention period is deleted automatically. *Serves: admin, invited users.*
+- **FR-24 (Must):** Retention is set per tier in configuration. Defaults: P0 stores prompt and completion content for 30 days for debugging; P1 prompt and completion content is not stored by the service anywhere (not in logs, stores or error reports); request metadata (time, key ID, tier, model, token counts, queue wait, duration, outcome) is kept 30 days for every tier. Data past its retention period is deleted automatically. *Serves: admin, invited users.*
 - **FR-25 (Must):** The operator can look up stored P0 content by request ID or time range, and can purge it early. *Serves: admin.*
 
 **Operations**
@@ -163,7 +164,7 @@ Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the des
 - **FR-29 (Must):** The service can run with a mock engine that needs no GPU and no model weights. The full automated test suite, including priority-ordering, quota and retention tests, passes on a GPU-less Mac with it. *Serves: development.*
 - **FR-30 (Must):** Model weights are never stored in the repository. Their cache location is configurable, and by default it is the engine's standard cache or `~/.cache/lean-llm-serve/models/`. *Serves: operator.*
 - **FR-31 (Must):** The repository has the packaging needed to run the service on the gateway host and the engine host of the chosen providers (up to two). It also has a human-run deploy and teardown runbook, `deploy/RUNBOOK.md`, that names every step that creates or bills cloud resources. Agents never run those steps. *Serves: operator.*
-- **FR-32 (Must):** User-facing docs cover the API reference (every endpoint, field and error code), an operator guide (configuration, keys, limits, retention, idle shutdown, usage, budget) and an invited-user onboarding guide (including the retention promise and busy-service behavior). *Serves: all personas.*
+- **FR-32 (Must):** User-facing docs cover the API reference (every endpoint, field and error code), an operator guide (configuration, keys, limits, retention, idle shutdown, usage, budget) and an invited-user onboarding guide (including the retention promise that content is not stored by the service, the disclosure that prompts are processed by a third-party GPU provider, and busy-service behavior). *Serves: all personas.*
 
 **M2 extension points (reserved, not implemented)**
 
@@ -205,14 +206,16 @@ Latency targets apply to a warm service on the chosen hosting, measured at the s
 
 **Quotas and usage limits.** Defaults per invited key: 10 requests per minute and 100,000 tokens per day. Admin keys have no per-key quota by default, but they count toward the global budget. Every limit is configurable per tier and per key without a redeploy, and is reported in usage.
 
+**Wake limits (invited users only).** Each invited key may wake the engine host at most 2 times per day (joining an already-awake engine host does not count; failed or cancelled wakes do). P1 traffic as a whole gets about 2 hours of engine-host awake time per day; after that, invited users get `rate_limit_exceeded` with retry-after the next day, and their requests no longer keep the engine host awake. The admin is exempt from both; only the monthly cap and the maximum awake time (`HOST_MAX_UPTIME_H`) apply. Every wake is audit-logged with its key ID, and GPU-seconds are counted per key. All these figures, plus `IDLE_MINUTES` and the 70/85/100% budget stages, are configuration.
+
 **Cost limits as product rules.**
 
 1. The monthly hard cap is $20, set in advance outside the service and enforced by the provider or the billing arrangement (external cap). It can be raised by configuration and billing setup to at most $50. Overshoot of up to 10% past the configured cap is accepted. Paid items other than compute need the admin's explicit approval.
 2. The service's own meter is a second layer against the same cap. At 70% (warn), the operator sees a status in the usage report and the readiness response; service is unchanged. At 85%, invited users (P1) are cut off; admin (P0) continues.
-3. At 100% (A1), all new generation is refused, admin included, running requests finish, and the billed engine host is released. Whether the $0 gateway stays up to return the budget error is pending the human's decision GQ-9. Invited users are always cut off no later than admin users.
+3. At 100% (A1, refined by GQ-9 option a), the free gateway stays up and refuses all new generation, admin included, with `budget_cap_reached` and retry-after at the next month; running requests finish within `REQUEST_TIMEOUT_S`; the cap state is persisted; and the GPU engine host is terminated. Invited users are always cut off no later than admin users.
 4. Hosting costs while idle count toward the budget (idle-cost target $2/month, NFR-7). The engine host is released after 15 idle minutes by default and after at most 8 hours awake; the gateway stays up. Always-on is acceptable if the chosen platform makes it cheap.
 
-**Data policy.** Prompts and completions are handled only to serve the request. Admin (P0) content is stored 30 days for debugging. Invited-user (P1) content is never stored. Metadata is kept 30 days for all tiers. All retention periods are configurable per tier.
+**Data policy.** Prompts and completions are handled only to serve the request. Admin (P0) content is stored 30 days for debugging. Invited-user (P1) content is not stored by the service; invited users are told that prompts are processed by a third-party GPU provider. Metadata is kept 30 days for all tiers. All retention periods are configurable per tier.
 
 ## 10. Success Metrics
 
@@ -287,9 +290,12 @@ PRD change requests from Design:
 - **CR-1 (FR-27, closed):** resolved by wake option W4 (always-on gateway, engine host woken on demand) without changing FR-27's intent; FR-27 reworded in v3. R-A-1 and R-A-2 no longer apply because the gateway stays up while the engine host is released.
 - **CR-2 (NFR-3, NFR-4, closed):** closed by the budget raise (GQ-1, CR-2 answer c). The recommended option A meets NFR-3 and NFR-4 warm by estimate; unverified until measured at first deploy (A-10). No requirement changed.
 
-Pending Gate 2 decision that v3 text depends on (not a new product question; listed so the dependency is visible):
+Gate 2 round 2 decisions folded into v4 (closed):
 
-- **GQ-9 (FR-22, section 9 rule 3):** at the cap, does the $0 gateway stay up and return the budget error while refusing all generation? Candidates: (a) yes, gateway stays up, engine host released, every generation request gets `budget_cap_reached` with retry-after (architect's proposal); (b) both hosts stop, callers see connection failures until the operator restarts next month (literal A1). PM recommendation: (a). It costs $0, keeps A1's "refuse all, admin included", and gives callers the documented error that FR-8 already requires. If the human picks (b), FR-22 and section 9 rule 3 change to match, with no other edits.
+- **GQ-9 (closed):** option (a), the gateway stays up at the cap and returns `budget_cap_reached`. -> FR-22, section 9 rule 3.
+- **Budget email alerts (closed):** new requirement. -> FR-34.
+- **GQ-11 (closed):** option A, P1 wake limits, admin exempt, all figures configurable. -> FR-21, section 9.
+- **GQ-12 (closed):** option A, "not stored by the service" plus third-party GPU provider disclosure. -> section 2, section 4 item 5, US-10, FR-24, FR-32, section 9 data policy.
 
 ## 14. Review Log
 
@@ -306,6 +312,12 @@ Pending Gate 2 decision that v3 text depends on (not a new product question; lis
 (none)
 
 ## 16. Changelog
+
+- **v4 - 2026-11-20 -** v3 plus exactly the four changes the human pre-approved in "Gate 2 answers, round 2 - PRD v4 pre-approval"; status set to Approved v4 per that answer ("PRD v4 approved"). No review round (pre-approved). No other scope change. Changes:
+  1. GQ-9 option a: at 100% the gateway stays up and refuses all new generation (P0 and P1) with `budget_cap_reached` and retry-after at the next month; running requests finish within `REQUEST_TIMEOUT_S`; cap state persisted; GPU pod terminated. Resolves v3's pending item. Sections: FR-22, section 9 rule 3, section 13.
+  2. Budget email alerts: new FR-34 (email at 70/85/100% stages, once per stage per month, settings from env vars in `.env.example`, off when recipient empty and in tests, failures logged and retried, never affect requests or the cap). Numbered FR-34 to avoid renumbering.
+  3. GQ-11 option A: P1 wake limits (2 wakes per key per day, about 2 h P1 awake allowance per day, then `rate_limit_exceeded` and no idle-timer extension), admin exempt, wakes audit-logged, GPU-seconds per key, all figures configurable. Sections: FR-21, section 9 (new "Wake limits" paragraph).
+  4. GQ-12 option A: invited-user promise worded "not stored by the service", onboarding discloses third-party GPU processing. Sections: section 2 (invited user row), section 4 item 5, US-10, FR-24, FR-32, section 9 data policy.
 
 - **v3 - 2026-11-20 -** Post-approval revision from the human's Gate 2 answers round 1 and the architect's PRD v3 request (design.md section 10). Needs Gate 1 approval again (D4). Zero review rounds before submission; reviewers may get 1 round on the changed sections. Everything else is v2's approved text. Changes, each with its trigger:
   1. NFR-9: one host replaced by an always-on gateway host (service and store) plus an on-demand engine host (engine only), one long-running process or container each plus a one-shot certificate job; the gateway is the wake component. Trigger: CR-1 answer, W4 preferred.

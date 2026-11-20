@@ -1,46 +1,38 @@
 ## Last Updated
-2026-11-20T14:05:01Z
+2026-11-20T21:40:07Z
 
 ## Current Phase
 Design
 
 ## What We Did This Cycle
-- O1 executed: architect read the recovered research as leads, re-checked prices on 2026-11-20 and reworked ADR-0001 (split hosting W4), ADR-0004 (external cap), design.md, plus small edits to ADR-0002/0003/0005/0006/0007. All ADRs stay Proposed.
-- security-engineer did the single AP2 review round on the changed sections: comments S11-S21 (S11 wake correctness and S12 forced-wake abuse are blocking for build), and rewrote threat-model.md for the split topology.
-- product-manager drafted PRD v3 (Awaiting approval) with the 9 changes from design.md section 10; CR-1 and CR-2 closed in it.
-- Token-shape scan over projects, by-product docs and consensus: clean, no redactions.
-- Acknowledged directives: O1, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10
+- O2 executed in the planned order (PM, architect, security-engineer, then orchestrator); no reordering needed.
+- Product-manager wrote PRD v4 = v3 plus exactly the four pre-approved changes (GQ-9 gateway stays up at the cap, new FR-34 budget email alerts, GQ-11 P1 wake limits, GQ-12 "not stored by the service" wording and onboarding disclosure). Marked Approved v4, citing the round 2 pre-approval. All four were writable as worded.
+- Architect marked ADR-0001 to ADR-0007 Accepted with Decision sections, answered S11-S21 once each (all accepted, except the external uptime monitor part of S16 and the --force part of S17), designed the email alerts (design.md 7.2, stdlib smtplib, no new dependency) and the P1 wake limits (7.3), linked and updated docs/human-briefs/providers.md (open items resolved; deploy/RUNBOOK.md not yet written, runbook items are in design.md section 11).
+- Security-engineer did one review round on the changed parts: no blocking comments; S22-S26 are non-blocking build-step notes; threat-model.md updated (A13, T35-T37, R15-R16).
+- Token-shape scan over projects, by-product docs and consensus: clean for token shapes; the keyword scan matched only prose about secret handling (no values). No redactions.
+- Did not advance to Build, per O2. No code written.
+- Acknowledged directives: O2, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10
 
 ## Key Decisions
-- Recommended: W4 split hosting. Free always-on Oracle A1 gateway (API, auth, queue, meter, T1 IP cert) wakes an on-demand RunPod A5000 24 GB pod ($0.27/h) running Qwen3-30B-A3B-Instruct-2507 via llama.cpp, 15 min idle shutdown, 8 h max awake. Est. $1.75 idle, ~$13.90 typical (45 GPU h), 80-120 tok/s (estimate), cold start 1.5-4 min, 4 slots (P1 max 3). Prices checked 2026-11-20.
-- Runner-ups: B Oracle + AWS g4dn Spot T4 (~$12.75, 20-40 tok/s, NFR-3 at risk); C all-GCP L4 Spot (~$24, needs billing reopened); D always-on CPU Contabo (~$25, 8-15 tok/s, too slow). $50 buys ~175 A5000 hours.
-- External cap: RunPod prepaid credit with auto-pay off, loaded to exactly $20 (worst-case overshoot $0, no extra component); in-service meter is second layer (warn 70%, P1 cut 85%, cap 100%). GCP would need Pub/Sub plus a function, not recommended.
-- No CPU fallback model on the gateway during wake (second model is a PRD non-goal; CPU too slow).
-- Unverified: GPU tok/s, RunPod API fields, cold start and capacity, Oracle idle-reclaim rule, AWS budget lag, proxy data policy.
+- Gate 1: PRD v4 recorded as approved (pre-approved by the human's round 2 answer; nothing was added beyond the four changes). The human takes a final look.
+- Architecture unchanged from the accepted ADR-0001: Oracle A1 free gateway plus on-demand RunPod Secure Cloud A5000, Qwen3-30B-A3B-Instruct-2507 Q4_K_M on llama.cpp; $20 prepaid external cap with the in-service meter as second layer.
+- Email alerts use stdlib smtplib with a mailbox app password (0400 file): one new outbound connection and one new secret, no new dependency, no new process.
+- Known interpretation from FR-21: once the daily P1 allowance is used, P1 is refused even while admin traffic holds the GPU awake (a later relaxation is possible).
 
 ## Next Action
-Wait for the human to answer GQ-1 to GQ-10, approve or revise PRD v3, and reply "Design approved". Then the architect applies S11-S21 (accept or reject each once) and marks ADRs Accepted, and the phase advances to Build.
+Human replies "Design approved" (and confirms a final look at PRD v4) in `## Answers`. Then the next cycle starts Build: the architect refreshes the build plan and folds S22-S26 into build steps, and the backend-engineer, infra-engineer (writes deploy/RUNBOOK.md) and security-engineer start the M1 MVP, with qa-reviewer after code changes.
 
 ## Team State
-Waiting on human. No other work can proceed (build needs Accepted ADRs and an approved PRD v3).
-Phase gates: Gate 1 (PRD) = awaiting human (v3 submitted; v2 approved earlier) | Gate 2 (Design) = awaiting human
-Review ledger: PRD v3 (Awaiting approval) | review round 0/1 (reviewers comment after approval or feedback, changed sections only) | disputes: none. ADRs: round 1/1 used (security S11-S21), architect to answer once after the human's answers | no open disputes
-ADR status: ADR-0001 serving-stack = Proposed, ADR-0002 queue-scheduling = Proposed, ADR-0003 auth = Proposed, ADR-0004 cost-control = Proposed, ADR-0005 language-stack = Proposed, ADR-0006 api-shape-streaming = Proposed (confirm), ADR-0007 tiers-retention = Proposed (confirm)
+Waiting on human for the final Gate 2 approval. Nothing is blocked or disputed.
+Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = awaiting human
+Review ledger: PRD v4 (Approved v4) | review round 0/1 (no review requested after the four pre-approved changes) | disputes: none. ADRs: security round 2 done (S22-S26 non-blocking, to be handled as build notes) | S11-S21 closed
+ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted (all set to Accepted this cycle on the human's round 2 answers; Gate 2 final approval still pending)
 Build status: not started
 Last quality gate: not run
 
 ## Open Questions
-- Approve PRD v3? It changes scope after Gate 1 (two hosts, up to two providers, $20 external cap, 15 min idle release, 5 min cold start, idle cost <= $2/month, 4 slots). Reply "PRD v3 approved" / feedback. Recommend approve.
-- GQ-1 (ADR-0001 hosting + engine + model): A) W4: Oracle free gateway + RunPod A5000 on demand, Qwen3-30B-A3B, ~$14 typical, 18.6 GB weight download to the cloud volume (D7); B) Oracle + AWS T4 Spot VM, ~$13, NFR-3 at risk; C) all Google Cloud L4 Spot, ~$24; D) always-on CPU Contabo, ~$25, slow. Note: a RunPod pod is a container, not a VM; B or C if you need a true VM. Recommend A.
-- GQ-2 (ADR-0002): confirm 4 slots (P1 at most 3, one reserved for P0), waits unchanged (P0 300 s, P1 120 s)? Yes / change. Recommend yes.
-- GQ-3 (ADR-0003): confirm T1 (IP certificate) on the Oracle gateway and a per-wake engine key over RunPod's HTTPS proxy? Yes / T2. Recommend yes.
-- GQ-4 (ADR-0004): $20 RunPod prepaid credit with auto-pay off as the external cap (you top up to exactly $20 on the 1st), plus meter (warn 70%, P1 cut 85%, cap 100%), Oracle kept Free Tier only? Yes / change. Recommend yes.
-- GQ-5 to GQ-7: stay approved/confirmed (no change).
-- GQ-8 (CR-1 wake): W4 with 15 min idle timeout, 5 min cold-start limit, 8 h max awake, or W1 manual? Recommend W4.
-- GQ-9 (behavior at cap): at 100% stop the GPU but keep the $0 gateway up refusing all generation with budget_cap_reached, or also power off the gateway (literal A1)? Recommend keep gateway up.
-- GQ-10 (fallback): CPU fallback model on the gateway while the GPU wakes? Recommend no.
-- GQ-11 (security S12, blocking): limit invited-user wakes: per-key 2 wakes/day and a global P1 awake allowance of about 2 h/day (otherwise one tiny request every 14 min keeps the GPU up and burns the budget)? Yes / change figures. Recommend yes.
-- GQ-12 (security S14): accept that RunPod's proxy and the GPU host can read prompts in plaintext, with P1's promise worded "not stored by the service" and a disclosure line in onboarding? Yes / no (then pick a provider with end-to-end TLS, e.g. option B/C). Recommend yes.
-- Gate 2 approval: reply "Design approved" once all of the above are answered.
+- Design approved? Reply "Design approved" in `## Answers` to start Build; or give feedback on design.md or the ADRs. Recommend approve (no blocking review comments, no PRD change requests).
+- Final look at PRD v4 (Approved v4 = v3 plus exactly the four pre-approved changes): confirm, or send corrections (a correction would go back to the PM). Recommend confirm.
+- Heads-up, no answer needed unless you disagree: with FR-21 as worded, invited users are refused once their daily 2 h awake allowance is used, even if admin traffic keeps the GPU up. Keep as is / relax later.
 
-## Loop Signal: block - awaiting PRD v3 approval and design decisions
+## Loop Signal: block - awaiting "Design approved" and final look at PRD v4

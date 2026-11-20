@@ -2,7 +2,7 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | language/stack, runtime dependency list | 2026-11-20 | GQ-5 approved (Gate 2 answers round 1); host change adds no dependency |
+| Accepted | full | language/stack, runtime dependency list | 2026-11-20 | Gate 2 answers round 1 GQ-5; unchanged in round 2 |
 
 ## Context
 - The service is an async gateway: auth, queue, SQLite, HTTP streaming to the engine. Every runtime dependency needs a one-line reason (D3).
@@ -10,7 +10,7 @@
 - M2 needs an agent runtime, tool calls and MCP clients in the same process.
 
 ## PRD Requirements Served
-FR-1, FR-3, FR-5, FR-28, FR-29, NFR-1, NFR-5, NFR-9, NFR-12 (PRD v2)
+FR-1, FR-3, FR-5, FR-28, FR-29, FR-34, NFR-1, NFR-5, NFR-9, NFR-12 (PRD v4)
 
 ## Reference Use Cases Affected
 - EnglishUnseenTutorAgent: helps - same language; its framework has an OpenAI-compatible client path.
@@ -36,13 +36,13 @@ FR-1, FR-3, FR-5, FR-28, FR-29, NFR-1, NFR-5, NFR-9, NFR-12 (PRD v2)
 
 **Gateway/engine split (ADR-0001 W4) adds no dependency:** the RunPod REST calls use `httpx`; option B's AWS request signing (SigV4) would be about 60 lines of stdlib `hmac`/`hashlib`, not `boto3`. The gateway image stays arm64-capable for the Oracle A1 host.
 
+**Budget email alerts (FR-34) add no dependency:** stdlib `smtplib`, `email.message` and `ssl` over SMTP submission (587 STARTTLS or 465), run in a worker thread (design 7.2).
+
 ## M2 Impact
 - Eases M2: the MCP Python SDK and most agent tooling are Python-first, and the in-process scheduler can be called directly by an agent runtime. Extension point: none extra.
 
 ## Recommendation
 Option A. B is one point leaner on image size, but A keeps the M2 path short with four small dependencies, and builds unchanged for the arm64 host.
-
-**Question:** Approve Python 3.12 with Starlette, uvicorn, httpx and jsonschema as the only runtime dependencies?
 
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
@@ -53,3 +53,4 @@ Option A. B is one point leaner on image size, but A keeps the M2 path short wit
 (none)
 
 ## Decision
+- **Chosen:** option A. Python 3.12 with starlette, uvicorn, httpx and jsonschema as the only runtime dependencies (GQ-5). Email alerts use the standard library only.
