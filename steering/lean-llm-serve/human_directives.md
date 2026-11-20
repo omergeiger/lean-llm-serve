@@ -38,3 +38,18 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 - **Idle shutdown vs lean footprint (FR-27 vs NFR-9):** the lean footprint takes precedence. Do not add an always-on wake component just to make idle shutdown work. If auto-wake needs one, the architect recommends the option without it and I accept a weaker idle behavior: for example, the operator wakes the service by hand or on a schedule, cold starts take longer, requests fail with the model-warming error while it wakes, or anything in flight or in memory at shutdown is lost. Raise it as a PRD change request on FR-27 per AP3 and keep the design lean.
 - **Gate 1 decision: PRD v2 approved.** The guidance above on FR-27 applies during Design.
+
+### Gate 2 early answers (before the ADR revision)
+
+- **Behavior at the cap (ADR-0004):** A1. At 100% of the cap, refuse all generation, admin included, and stop the host.
+- **Budget (ADR-0001, ADR-0004):** the proposed $150 cap and the $87 typical month are far above my target. Rework the serving stack for the lowest possible cost:
+  - Target: free if it can still serve the reference use cases with a non-trivial open-weight model. Otherwise the monthly hard cap is **$10**, covering everything.
+  - Money goes to the compute instance only. Pay for always-on only if that is the cheapest way to meet the use case. Any other paid item (domain, load balancer, static IP, storage, egress, paid add-ons) needs my explicit approval and should be avoided.
+  - Any cloud provider is acceptable (AWS, Google Cloud, Cloudflare, Oracle, or others), including free tiers, CPU-only instances and spot/preemptible capacity. I already have some work on Cloudflare and Google Cloud.
+  - If no option within $10 meets an approved PRD requirement (for example throughput, latency, cold start or model size), keep the cheapest option and raise a PRD change request per AP3 naming the requirement and the gap. Show what each option costs and what it gives up.
+  - Verify every price figure against current provider pricing and state the date checked. Do not rely on remembered prices.
+- **Hosting direction (ADR-0001):** I lean towards a VM on a cloud provider that I pay for (or a free-tier VM). Serverless or managed platforms are not preferred.
+- **Domain / TLS (ADR-0003):** I own no domain name. Design TLS without one, with no extra long-running process (NFR-9) and no paid item unless I approve it. Once the host is chosen, the runbook tells me how to check which domains or hostnames I already have on Cloudflare or Google Cloud.
+- **A feasible option to consider (not a requirement):** an ~8B open-weight model on a CPU-only, always-on free-tier VM, such as Oracle Cloud Always Free (ARM, 4 cores, 24 GB RAM) or an equivalent. I am fine with that tradeoff. Compare it honestly with the alternatives and recommend what fits best.
+- **Portability (design requirement):** design so the service is easy to move to another provider or extend later. Keep provider- and platform-specific parts behind thin interfaces or configuration: the inference engine and model, the deploy target and packaging, host power/idle actions, cost-meter rates and TLS/hostname setup. The core service (API, queue, auth, quotas, usage, retention) must not depend on any one provider. Keep the abstractions lean: plain interfaces and config, not frameworks or extra processes.
+- **CR-1:** left undecided on purpose. If the chosen host is always-on, CR-1 no longer applies; say so at Gate 2. Raise it again only if the recommended host shuts down when idle.
