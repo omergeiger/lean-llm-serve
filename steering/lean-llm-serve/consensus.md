@@ -18,7 +18,7 @@ product-manager: read the three reference use cases (read-only) and draft PRD v1
 ## Team State
 All agents standing by. First cycle not yet run.
 Phase gates: Gate 1 (PRD) = pending | Gate 2 (Design) = pending
-Review ledger: PRD v0 (not drafted) | review round 0/2 | open disputes: none
+Review ledger: PRD v0 (not drafted) | review round 0/2 | disputes: none
 ADR status: none drafted
 Build status: not started
 Last quality gate: not run

@@ -49,7 +49,7 @@ cheap extension point worth leaving now (yes/no, what)? Do NOT implement M2 feat
 |---|---|---|---|---|
 
 ## Disputed - for Human Decision
-<topic; architect position; reviewer position; first raised in cycle N. Or "(none)">
+<topic; state (arguing|escalated|closed); architect position; reviewer position; first raised in cycle N. Or "(none)">
 
 ## Decision
 <filled only after the human decides: chosen option, any conditions>
@@ -59,7 +59,7 @@ cheap extension point worth leaving now (yes/no, what)? Do NOT implement M2 feat
 
 - A `Proposed` ADR must not be built on. It becomes `Accepted` only after the human answers it in `human_directives.md` `## Answers`, and the `Human decision ref` must cite that answer.
 - To change an accepted decision, write a new ADR and mark the old one `Superseded by ADR-MMMM`.
-- **Review protocol (anti-ping-pong):** the architect is the only author. Reviewers (PM, security-engineer, infra-engineer) review a given ADR revision once. The architect marks each comment Accepted or Rejected with a one-line reason, and a rejected comment is not raised again. There are at most 2 review rounds per ADR. After that, the open disagreements go to "Disputed - for Human Decision" and the ADR goes to Gate 2.
+- **Review protocol (anti-ping-pong):** the architect is the only author. Reviewers (PM, security-engineer, infra-engineer) review a given ADR revision once. The architect marks each comment Accepted or Rejected with a one-line reason, and a rejected comment is not raised again. Before the ADR's first Gate 2 submission there are at most 2 review rounds. After the human sends feedback instead of deciding, the architect revises and reviewers get at most 1 round, commenting only on the sections that changed. Whenever a cap is reached, the open disagreements go to "Disputed - for Human Decision" with state `escalated`, and the ADR goes to Gate 2.
 
 ## When to Apply
 

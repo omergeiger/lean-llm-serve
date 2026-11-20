@@ -22,3 +22,23 @@ INSTINCT-PATTERNS.md
 .env
 .env.*
 !.env.example
+
+# Dependency, build and cache dirs - never committed (git_sync stages everything)
+node_modules/
+venv/
+projects/*/dist/
+projects/*/build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Model weights - never committed; they live outside the repo (D7)
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.onnx
+*.ckpt

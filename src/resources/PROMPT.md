@@ -71,14 +71,16 @@ The product-manager reads them to write the PRD, and the architect reads them fo
 #### Anti-ping-pong rules (PM and architect, and any author and reviewer)
 
 - **AP1 - One owner, one reply.** The PM owns the PRD, and the architect owns the ADRs. Reviewers comment once per version, and the owner accepts or rejects each comment once with a one-line reason. A rejected comment is not raised again.
-- **AP2 - Cap of 2 review rounds.** After two rounds, every unresolved disagreement becomes an Open Question stating both positions, and the artifact goes to its gate anyway.
+- **AP2 - Review round caps.** Before an artifact's first gate submission: at most 2 review rounds. After the human sends feedback instead of approving: the owner revises, and reviewers get at most 1 round on the revised version, commenting only on the sections that changed. Then the artifact goes back to its gate. Whenever a cap is reached, every unresolved disagreement is escalated: it becomes an Open Question stating both positions, and the artifact goes to its gate anyway.
 - **AP3 - No pushback through rewrites after Gate 1.** If an approved PRD requirement looks infeasible or too costly, the architect raises a "PRD change request" Open Question with options and keeps working on the parts that aren't affected. The human decides.
-- **AP4 - Review ledger and escalation.** Keep the `Review ledger` line in `## Team State` current: PRD version, review round, and open disputes with ID and the cycle each was first raised. If the same dispute is still open after two cycles in a row, end the cycle with `## Loop Signal: block - PM/architect dispute: <topic>`. A new version number does not count as progress while the same dispute is still open.
+- **AP4 - Review ledger and escalation.** Keep the `Review ledger` line in `## Team State` current: artifact version, review round against its cap, and each dispute with ID, state and the cycle it was first raised. A dispute is in one of three states: `arguing` (agents still exchanging positions), `escalated` (sent to the human as an Open Question with both positions) or `closed` (resolved by the owner or answered by the human). The two-cycle trigger applies only to `arguing` disputes: if a dispute is still `arguing` two cycles in a row, escalate it now, and if it was already escalated once and agents re-open it, end the cycle with `## Loop Signal: block - PM/architect dispute: <topic>`. A new version number does not count as progress. An `escalated` dispute never triggers AP4 by itself. Agents keep working on everything it does not affect, and the loop blocks for it only when no other work can proceed.
 - **AP5:** AP1-AP4 apply to ADRs in the same way, with the architect as owner and the PM, security engineer or infra engineer as reviewers.
 
 ### 4. Synthesize
 
 Collect worker outputs. Resolve conflicts. Decide what actually happened this cycle. If a worker reported a blocker, capture it in `## Team State` or `## Open Questions`.
+
+After writing this cycle's by-product docs and before updating consensus, run the token-shape scan (the second command in `loop-plugin:quality-gate` item 3) over `projects/lean-llm-serve`, `auto-outputs/lean-llm-serve/docs` and `steering/lean-llm-serve/consensus.md`, and scan your new consensus text the same way before saving it. If it finds anything, replace the value with `<redacted>` and note the redaction in `## What We Did This Cycle`. Never copy credential values from any file, including the reference repos, into a deliverable, a by-product doc or consensus.
 
 ### 5. Update Consensus
 
@@ -152,6 +154,7 @@ deploy/ (Dockerfile, compose, IaC - never applied by agents, RUNBOOK.md)
 - No cloud credentials, cloud CLI calls or IaC apply, ever. Deployment is a human step from `deploy/RUNBOOK.md`.
 - Open-weight models only.
 - No secrets in the tree.
+- No system-wide installs, upgrades, services or global config changes (D10). Project-local environments only.
 
 **Escalate to `## Open Questions`, and use a `block` Loop Signal when no other work can proceed, for:**
 - both gate approvals,
@@ -160,6 +163,7 @@ deploy/ (Dockerfile, compose, IaC - never applied by agents, RUNBOOK.md)
 - disputes that hit the AP2 cap or the AP4 two-cycle trigger,
 - any model download over 2 GB,
 - anything that would need cloud access or spending.
+- any missing tool, system-wide install or stopped service (D10), with the exact command for the human to run.
 
 Phrase each question with 2-3 candidate answers and the team's recommendation, so the human can answer in one line in `## Answers`.
 
@@ -167,7 +171,7 @@ Phrase each question with 2-3 candidate answers and the team's recommendation, s
 
 ```
 Phase gates: Gate 1 (PRD) = <pending | awaiting human | approved vN> | Gate 2 (Design) = <pending | awaiting human | approved>
-Review ledger: PRD v<N> (<status>) | review round <r>/2 | open disputes: <ID: topic (since cycle N)>, ... or none
+Review ledger: PRD v<N> (<status>) | review round <r>/<cap: 2 before first submission, 1 after feedback> | disputes: <ID: topic (arguing|escalated|closed, since cycle N)>, ... or none
 ADR status: <ADR-NNNN slug = Proposed/Accepted>, ... or none drafted
 Build status: <not started | component: state, ...>
 Last quality gate: <not run | PASS/FAIL (cycle N), failing items>

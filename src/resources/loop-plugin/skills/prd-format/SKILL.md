@@ -61,7 +61,7 @@ First target: agentic, multi-turn TextAuditAI. Note what M1 must avoid blocking.
 |---|---|---|---|---|---|
 
 ## 15. Disputed - for Human Decision
-<D-n: topic; PM position; reviewer position; first raised in cycle N. Or "(none)">
+<D-n: topic; state (arguing|escalated|closed); PM position; reviewer position; first raised in cycle N. Or "(none)">
 
 ## 16. Changelog
 <vN - YYYY-MM-DD - what changed and why>
@@ -78,7 +78,7 @@ First target: agentic, multi-turn TextAuditAI. Note what M1 must avoid blocking.
 1. **One owner.** The product-manager is the only author. Reviewers (architect, security-engineer) only comment.
 2. **One review per reviewer per version.** Each comment gets an ID (`R-<reviewer initial>-<n>`) and a row in the Review Log.
 3. **One reply.** The PM marks every comment `Accepted` or `Rejected` with a one-line reason. A rejected comment cannot be raised again in a later version unless the PRD text it concerns has changed.
-4. **Cap of 2 review rounds before Gate 1.** A round is one pass of reviews on one version. After round 2, every unresolved disagreement moves to section 15 with both positions. The PRD then goes to `Awaiting approval` with no more rounds. The human breaks the tie.
+4. **Review round caps.** Before the PRD's first Gate 1 submission: at most 2 review rounds (a round is one pass of reviews on one version). After the human sends feedback instead of approving: the PM revises, and reviewers get at most 1 round on the revised version, commenting only on the sections that changed. Then the PRD goes back to Gate 1. Whenever a cap is reached, every unresolved disagreement is escalated: it moves to section 15 with both positions and state `escalated`, becomes an Open Question, and the PRD goes to `Awaiting approval` anyway. The human breaks the tie.
 5. **After Gate 1** a reviewer never asks the PM for a rewrite. They raise a "PRD change request" as an Open Question for the human.
 
 ## When to Apply
