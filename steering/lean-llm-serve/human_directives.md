@@ -15,11 +15,13 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 <!-- One-off instructions, numbered O1, O2, ...; supersede consensus Next Action. Remove when satisfied. -->
 
-O2. Cycle 8 plan (my preference; the orchestrator may adjust the order if needed, and must say why in consensus.md):
-  1. Product-manager: write PRD v4 = v3 plus exactly the four changes pre-approved in "Gate 2 answers, round 2" (see "PRD v4 pre-approval"), and mark it "Approved v4" citing that answer.
-  2. Architect: apply all "Gate 2 answers, round 2": mark the ADRs Accepted with their Decision sections, answer security comments S11-S21 once each (accept or reject with a reason), design the budget email alerts and the P1 wake limits in design.md, and link and maintain `docs/human-briefs/providers.md`.
-  3. Security-engineer: one review round on the changed parts only (email alerts: new outbound connection and secret; wake limits; the architect's S11-S21 answers).
-  4. Orchestrator: if nothing is blocking or disputed, record Gate 1 = PRD v4 approved, and submit the design for my final Gate 2 approval. **Do not advance to Build in this cycle:** end with Loop Signal block, asking me for "Design approved" and for a final look at PRD v4. If something is blocking or disputed, list it as an Open Question instead.
+O3. Unattended run (from 2026-11-21 until I remove this). I am away and cannot answer questions; the loop runs continuous cycles until my usage allowance runs out. Keep the team moving:
+  - Within the approved PRD v4 and the accepted ADRs, decide yourselves: choose the option most consistent with the ADRs, design.md and the PRD, record it in consensus.md under `## Assumed Decisions - pending human review` (decision, reason, cycle, where it is implemented), and keep going. I review that list when I return.
+  - Use `## Loop Signal: block` only as a last resort: for a true gate matter (a PRD scope change, or superseding an accepted ADR) or a D10 action not pre-approved below, and only when no other planned work can proceed. Otherwise add the Open Question and continue with unaffected work.
+  - Disputes: record them per AP4 as escalated Open Questions, take the owner's position provisionally for unaffected work, and continue.
+  - If Docker is unavailable, continue with work that does not need it (code, unit tests with the mock engine, docs) and note it.
+  - Phase advances (Build, Harden, Release-ready) follow the PROMPT rules and need no approval from me. Nothing is deployed to any cloud (D1). End with `## Loop Signal: done` when M1 is release-ready; never start M2.
+
 
 ## Answers
 
@@ -114,3 +116,17 @@ O2. Cycle 8 plan (my preference; the orchestrator may adjust the order if needed
   4. **GQ-12:** the invited-user promise is worded "not stored by the service" (US-10 and retention wording), and invited-user onboarding discloses that prompts are processed by a third-party GPU provider.
   If any of the four cannot be written as worded, do not approve v4: raise it as an Open Question. I will take a final look at v4 at the end of the cycle.
 - **Gate 2 (design):** not yet approved. I will approve the design at the end of cycle 8 after reviewing the updated ADRs and design.md.
+
+### Gate 2 final (on cycle 8's questions)
+
+- **Gate 2 decision: Design approved.** ADR-0001 to ADR-0007 as accepted in cycle 8, and design.md as of cycle 8. Build may start.
+- **PRD v4 confirmed** after my final look (v3 plus exactly the four pre-approved changes).
+- **P1 awake allowance (FR-21 interpretation):** keep it as written. Once invited users have used the daily P1 allowance (about 2 h), they are refused with `rate_limit_exceeded` until the next day, even while admin traffic keeps the GPU awake. I may relax this after deployment.
+
+### Unattended-run pre-approvals (D10, 2026-11-21)
+
+Allowed without asking, all project-local inside `projects/lean-llm-serve/`:
+- A project virtual environment on Python 3.12 (`~/.pyenv/shims/python3.12`, version 3.12.13, or `uv venv --python 3.12`), and installing the project's pinned dependencies into it with its own pip or `uv`.
+- Pulling public Docker images pinned by digest (for example the Python base image, the llama.cpp server image, certbot), and building and running the project's own images and containers while Docker is running. Stop every container and process the project started before the cycle ends.
+- Downloading a tiny open-weight model under 2 GB (D7) to `~/.cache/lean-llm-serve/models/` or the engine's default cache for a local integration test, configured through an env var in `.env.example`.
+Still not allowed without me: brew, global installs, system services or daemons, shell profile or global config changes, any cloud account action (D1), and model downloads over 2 GB.

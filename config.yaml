@@ -4,7 +4,7 @@
 active_project: lean-llm-serve
 
 loop_interval_seconds: 30
-single_cycle: true
+single_cycle: false
 git_sync: true
 
 # Worker role slugs, populated by /adapt (one src/resources/loop-plugin/agents/<role>.md per entry).
@@ -20,6 +20,9 @@ squad:
 
 model: claude-sonnet-5-5
 
-cycle_timeout_seconds: 1800
+cycle_timeout_seconds: 3600
+# Consecutive failed cycles (any cause, including rate-limit waits of 1 h each)
+# before the loop exits. 7 rides out a usage limit that resets within ~5.5 h.
+max_consecutive_errors: 7
 verbosity: true
 max_cycle_logs: 50

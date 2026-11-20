@@ -385,6 +385,8 @@ def main() -> None:
     signal.signal(signal.SIGINT, _signal_handler)
 
     config = load_config()
+    # Consecutive failures (any cause, rate limits included) before the circuit breaker trips.
+    max_errors = int(config.get("max_consecutive_errors", MAX_CONSECUTIVE_ERRORS))
     active = config["active_project"]
 
     # Three top-level spaces per project
@@ -547,15 +549,15 @@ def main() -> None:
             error_count += 1
             log.warning(
                 f"Cycle #{cycle_count}: FAIL [{validation_outcome}] "
-                f"(errors: {error_count}/{MAX_CONSECUTIVE_ERRORS})"
+                f"(errors: {error_count}/{max_errors})"
             )
 
             # Circuit breaker applies to every failure cause, including a
             # persistent rate-limit/billing condition (checked before the wait
             # so it can't be masked by the rate-limit branch resetting state).
-            if error_count >= MAX_CONSECUTIVE_ERRORS:
+            if error_count >= max_errors:
                 log.error(
-                    f"Circuit breaker tripped: {MAX_CONSECUTIVE_ERRORS} consecutive failures. Exiting."
+                    f"Circuit breaker tripped: {max_errors} consecutive failures. Exiting."
                 )
                 save_state(state_file, cycle_count, "circuit_broken")
                 sys.exit(1)
