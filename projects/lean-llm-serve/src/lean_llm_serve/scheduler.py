@@ -16,14 +16,18 @@ runtime calls it directly. `job` is opaque here; it is carried for logs and late
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 from collections import Counter, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from .auth import Identity
 from .clock import Clock
 from .errors import ApiError
+
+log = logging.getLogger("lean_llm_serve.scheduler")
 
 
 @dataclass(frozen=True)
@@ -86,10 +90,12 @@ class _Waiter:
 
 
 class Scheduler:
-    def __init__(self, config: SchedulerConfig, clock: Clock, gate: Any = None) -> None:
+    def __init__(self, config: SchedulerConfig, clock: Clock, gate: Any = None,
+                 on_done: Callable[[Identity, float], None] | None = None) -> None:
         self.config = config
         self.clock = clock
         self.gate = gate
+        self.on_done = on_done  # called with (identity, seconds the slot was held): GPU-seconds per key (AD-14)
         self._queues: dict[str, deque[_Waiter]] = {"P0": deque(), "P1": deque()}
         self._running_total = 0
         self._running_p1 = 0
@@ -102,7 +108,7 @@ class Scheduler:
         """Wait for a slot. Raises ApiError queue_full or queue_wait_timeout; cancel-safe."""
         cfg, tier = self.config, identity.tier
         if self.gate is not None:
-            await self.gate.admit(tier, cfg.p0_max_wait_s if tier == "P0" else 0)
+            await self.gate.admit(tier, cfg.p0_max_wait_s if tier == "P0" else 0, identity.key_id)
         loop = asyncio.get_running_loop()
         waiter = _Waiter(job, identity, session_id, self.clock.now(), loop.create_future())
         queue = self._queues[tier]
@@ -117,7 +123,10 @@ class Scheduler:
             max_wait = cfg.p0_max_wait_s if tier == "P0" else cfg.p1_max_wait_s
             waiter.timer = loop.create_task(self._expire(waiter, max_wait))
         try:
-            return await waiter.future
+            lease = await waiter.future
+            if self.gate is not None and tier == "P1":
+                self.gate.touch(tier)  # idle timer: only a P1 request that got a slot (T42), and within its allowance
+            return lease
         except asyncio.CancelledError:
             self._abandon(waiter)
             raise
@@ -163,6 +172,11 @@ class Scheduler:
             self._running_p1 -= 1
             self._running_p1_keys[lease.identity.key_id] -= 1
         gen_s = self.clock.now() - lease._started
+        if self.on_done:
+            try:
+                self.on_done(lease.identity, gen_s)
+            except Exception:  # a ledger write failure must never leak a slot or stall the queue
+                log.warning("on_done failed for key_id=%s", lease.identity.key_id)
         self._avg_gen_s = 0.8 * self._avg_gen_s + 0.2 * max(gen_s, 0.0)  # moving average
         self._dispatch()
 

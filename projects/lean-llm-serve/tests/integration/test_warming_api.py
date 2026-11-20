@@ -133,3 +133,23 @@ def test_reconcile_runs_in_the_background_and_does_not_block_startup():
         assert len(host.live) == 1  # shutdown cancelled the reaper instead of hanging
 
     run(go())
+
+
+def test_p1_over_its_wakes_per_day_gets_429_rate_limit_exceeded_and_p0_is_exempt():
+    async def go():
+        clock, host, ctl, c, _ = rig(ready_after_s=10)
+        ctl.cfg = HostConfig("test-1", p1_wakes_per_key_per_day=1, idle_s=60)
+        r = await c.post("/v1/chat/completions", json=BODY, headers=p1("a"))
+        assert r.json()["error"]["code"] == "model_warming"
+        await clock.advance(30)
+        assert (await c.post("/v1/chat/completions", json=BODY, headers=p1("a"))).status_code == 200  # awake: free
+        await clock.advance(200)
+        assert ctl.state == "asleep"
+        r = await c.post("/v1/chat/completions", json=BODY, headers=p1("a"))
+        assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limit_exceeded"
+        assert int(r.headers["Retry-After"]) > 0 and sum(call[0] == "create" for call in host.calls) == 1
+        ok = asyncio.ensure_future(c.post("/v1/chat/completions", json=BODY, headers=P0))
+        await clock.advance(30)
+        assert (await ok).status_code == 200  # admin wakes without limits
+
+    run(go())

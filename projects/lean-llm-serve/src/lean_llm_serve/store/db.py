@@ -40,6 +40,30 @@ MIGRATIONS: tuple[str, ...] = (
         detail TEXT NOT NULL
     );
     """,
+    # 2: wake audit log (also the only source for wake-limit enforcement, AD-7), P1-only awake time
+    # per day (design 7.3), GPU-seconds per key (AD-14)
+    """
+    CREATE TABLE wakes (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at  INTEGER NOT NULL,
+        cause       TEXT NOT NULL CHECK (cause IN ('request', 'cli')),
+        key_id      TEXT,
+        tier        TEXT NOT NULL CHECK (tier IN ('P0', 'P1')),
+        pod_id      TEXT,
+        gpu_type    TEXT,
+        rate_usd_h  REAL,
+        ready_at    INTEGER,
+        ended_at    INTEGER,
+        end_reason  TEXT
+    );
+    CREATE INDEX wakes_key_day ON wakes (key_id, started_at);
+    CREATE TABLE awake_daily (
+        day       TEXT PRIMARY KEY,
+        p0_s      REAL NOT NULL DEFAULT 0,
+        p1_only_s REAL NOT NULL DEFAULT 0
+    );
+    ALTER TABLE usage_daily ADD COLUMN gpu_s REAL NOT NULL DEFAULT 0;
+    """,
 )
 
 

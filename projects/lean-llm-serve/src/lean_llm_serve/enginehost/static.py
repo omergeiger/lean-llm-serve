@@ -21,10 +21,10 @@ class StaticHost:
     async def count_tokens(self, messages: list[dict[str, Any]]) -> int:
         return await self.engine.tokenize(messages)
 
-    async def admit(self, tier: str, max_wait_s: float) -> None:
+    async def admit(self, tier: str, max_wait_s: float, key_id: str | None = None) -> None:
         return None
 
-    def touch(self) -> None:
+    def touch(self, tier: str = "P0") -> None:
         return None
 
     def host_lost(self) -> None:

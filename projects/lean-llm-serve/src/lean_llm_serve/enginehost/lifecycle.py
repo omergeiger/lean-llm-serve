@@ -14,8 +14,15 @@ State machine: asleep -> waking -> ready -> draining -> asleep.
 - `count_tokens` never wakes the host: engine /tokenize only when ready, else chars/3 (design 3, step 4).
 - Reconcile at boot: terminate hosts matching `lls-<deployment>-<8 hex>` that we do not track (S16, S19).
 
-Not here (later steps): P1 wake limits and the `wakes` audit rows (step 5), budget stage (step 8).
-`on_event` is the seam for those: it is called with (name, fields) and must not raise.
+P1 wake limits (step 5, design 7.3), only with a `WakeLedger`: `admit` refuses a P1 request with
+`rate_limit_exceeded` when the global P1-only awake allowance is used up (even while P0 keeps the
+GPU awake) or when the key has no wakes left today and the host is asleep. P0 and CLI wakes are
+exempt. Every wake episode writes one `wakes` row when it starts (failed and cancelled wakes count,
+joiners never do) and emits `wake_started` with the key id. A meter task splits awake seconds into
+P0 and P1-only (`awake_daily`). Idle rule (T42): `touch(tier)` resets the idle timer; P1 touches only
+while its allowance remains, and the scheduler calls it only after a slot is granted.
+
+Not here (later steps): budget stage (step 8). `on_event` is called with (name, fields) and must not raise.
 """
 
 from __future__ import annotations
@@ -33,6 +40,7 @@ from typing import Any
 from ..clock import Clock
 from ..engine.llamacpp import estimate_tokens
 from ..errors import ApiError
+from ..wakes import WakeLedger
 from .base import EngineHost, HostError, HostInstance
 
 log = logging.getLogger("lean_llm_serve.host")
@@ -56,6 +64,8 @@ class HostConfig:
     poll_s: float = 5
     tick_s: float = 10
     max_waiters: int = 20  # P0 requests parked on a wake (same bound as the P0 queue depth)
+    p1_wakes_per_key_per_day: int = 2
+    p1_awake_allowance_s: float = 7200
 
     @classmethod
     def from_settings(cls, s: Any) -> HostConfig:
@@ -69,6 +79,8 @@ class HostConfig:
             drain_s=s.request_timeout_s,
             default_wake_s=s.warmup_retry_after_s_default,
             max_waiters=s.p0_max_depth,
+            p1_wakes_per_key_per_day=s.p1_wakes_per_key_per_day,
+            p1_awake_allowance_s=s.p1_awake_allowance_min_per_day * 60,
         )
 
 
@@ -82,9 +94,16 @@ class HostController:
         *,
         running: Callable[[], int] = lambda: 0,
         on_event: Callable[[str, dict[str, Any]], None] | None = None,
+        ledger: WakeLedger | None = None,
     ) -> None:
         self.host, self.engine, self.clock, self.cfg = host, engine, clock, config
         self.running = running
+        self.ledger = ledger
+        self.p0_active: Callable[[], bool] = lambda: False  # a P0 request is queued or running (awake accounting)
+        self._p0_hold_until = 0.0
+        self._wake_id: int | None = None
+        self._wake_key: str | None = None
+        self._meter_last = 0.0
         self._on_event = on_event
         self._name_re = re.compile(rf"lls-{re.escape(config.deployment_id)}-[0-9a-f]{{8}}")
         self._state = ASLEEP
@@ -121,9 +140,31 @@ class HostController:
             "idle_s": int(now - self._last_touch) if self._state == READY else 0,
         }
 
-    def touch(self) -> None:
-        """Idle hook: a qualifying request (design 7.3) resets the idle timer."""
+    def touch(self, tier: str = "P0") -> None:
+        """Idle hook: a qualifying request (design 7.3) resets the idle timer.
+
+        P1 only while the P1 awake allowance has time left (T5, T42).
+        """
+        if tier == "P1" and self._allowance_used_up():
+            return
         self._last_touch = self.clock.now()
+
+    def _allowance_used_up(self) -> bool:
+        return self.ledger is not None and self.ledger.p1_only_s_today() >= self.cfg.p1_awake_allowance_s
+
+    def _check_p1_limits(self, key_id: str | None) -> None:
+        """P1 wake limits (FR-21, S12). Counted from the `wakes` table only (AD-7)."""
+        if self.ledger is None:
+            return
+        if self._allowance_used_up():
+            raise ApiError("rate_limit_exceeded",
+                           "the daily P1 GPU time allowance (p1_awake) is used up; resets at 00:00 UTC",
+                           retry_after_s=self.ledger.retry_after_s())
+        if (self._state == ASLEEP and key_id is not None
+                and self.ledger.wakes_today(key_id) >= self.cfg.p1_wakes_per_key_per_day):
+            raise ApiError("rate_limit_exceeded",
+                           "the daily limit of GPU wake-ups for this key (p1_wakes) is used up; resets at 00:00 UTC",
+                           retry_after_s=self.ledger.retry_after_s())
 
     # -- token counting (never wakes) --------------------------------------------------
 
@@ -137,8 +178,16 @@ class HostController:
 
     # -- admission ---------------------------------------------------------------------
 
-    async def admit(self, tier: str, max_wait_s: float) -> None:
-        """Return once the host is ready. Wakes it when asleep. P1 never waits (FR-26)."""
+    async def admit(self, tier: str, max_wait_s: float, key_id: str | None = None) -> None:
+        """Return once the host is ready. Wakes it when asleep. P1 never waits (FR-26).
+
+        P1 limits are checked first. P1 does not touch the idle timer here: the scheduler does that
+        after a slot is granted, so a refused or queued request never keeps the GPU awake.
+        """
+        if tier == "P1":
+            self._check_p1_limits(key_id)
+        else:
+            self._p0_hold_until = self.clock.now() + self.cfg.idle_s
         deadline = self.clock.now() + max_wait_s
         episode: int | None = None
         counted = tier == "P0"
@@ -146,7 +195,8 @@ class HostController:
         try:
             while True:
                 if self._state == READY:
-                    self.touch()
+                    if tier == "P0":
+                        self.touch()
                     return
                 if self._state == ASLEEP:
                     if episode is not None and self._failure and self._failure[0] == episode:
@@ -155,7 +205,7 @@ class HostController:
                     if self._failure and left > 0:  # a failed wake is not retried by traffic inside its retry-after
                         raise ApiError(self._failure[1].code, self._failure[1].message,
                                        retry_after_s=math.ceil(left))
-                    episode = self._start_wake("request")
+                    episode = self._start_wake("request", key_id, tier)
                 elif self._state == WAKING:
                     episode = self._episode
                 if tier != "P0":
@@ -207,15 +257,46 @@ class HostController:
     def wake(self) -> None:
         """Operator wake (CLI seam). No-op unless asleep."""
         if self._state == ASLEEP:
-            self._start_wake("cli")
+            self._start_wake("cli", None, "P0")
 
-    def _start_wake(self, cause: str) -> int:
+    def _start_wake(self, cause: str, key_id: str | None, tier: str) -> int:
         self._episode += 1
         self._failure = None
         self._wake_started = self.clock.now()
+        self._wake_key = key_id
+        self._wake_id = self.ledger.start(cause, key_id, tier) if self.ledger else None
+        if tier == "P0":
+            self._p0_hold_until = self.clock.now() + self.cfg.idle_s
+        self._emit("wake_started", wake_id=self._wake_id, cause=cause, key_id=key_id, tier=tier)
         self._set_state(WAKING)
+        self._meter_last = self.clock.now()
         self._spawn(self._wake(self._episode, cause))
+        if self.ledger:
+            self._spawn(self._meter(self._episode))
         return self._episode
+
+    # -- awake accounting --------------------------------------------------------------
+
+    def _flush_meter(self) -> None:
+        """Book the seconds since the last flush as P0 (P0 active or held) or P1-only."""
+        now = self.clock.now()
+        if self.ledger is not None:
+            p0 = self.p0_active() or self._waiters > 0 or now < self._p0_hold_until
+            self.ledger.add_awake(now - self._meter_last, p0)
+        self._meter_last = now
+
+    async def _meter(self, episode: int) -> None:
+        while self._episode == episode and self._state != ASLEEP:
+            await self.clock.sleep(self.cfg.tick_s)
+            if self._episode == episode and self._state != ASLEEP:
+                self._flush_meter()
+
+    def _wake_ended(self, reason: str) -> None:
+        """The host is gone (or never came up): book the last seconds and close the audit row."""
+        if self.ledger is not None:
+            self._flush_meter()
+            if self._wake_id is not None:
+                self.ledger.end(self._wake_id, reason)
 
     async def _wake(self, episode: int, cause: str) -> None:
         name = f"lls-{self.cfg.deployment_id}-{secrets.token_hex(4)}"
@@ -225,9 +306,12 @@ class HostController:
         try:
             inst = await self._create(name, key, cause)
             self._host_id = inst.host_id
+            if self.ledger and self._wake_id is not None:
+                self.ledger.set_pod(self._wake_id, inst.host_id, inst.rate_usd_h)
             self._check_rate(inst)
             inst = await self._await_ready(inst, key)
         except asyncio.CancelledError:
+            self._wake_ended("cancelled")
             raise
         except ApiError as exc:
             await self._fail_wake(episode, exc, name, inst)
@@ -240,6 +324,11 @@ class HostController:
         now = self.clock.now()
         self._avg_wake_s = 0.5 * self._avg_wake_s + 0.5 * (now - self._wake_started)
         self._created_at, self._last_touch = self._wake_started, now
+        if self.ledger:
+            if self._wake_id is not None:
+                self.ledger.ready(self._wake_id)
+            if self._wake_key:  # create-to-ready time is allocated to the key that triggered the wake (AD-14)
+                self.ledger.add_gpu_s(self._wake_key, now - self._wake_started)
         self._set_state(READY)
         self._emit("wake_ready", host_id=inst.host_id, seconds=now - self._wake_started)
         self._watch_task = self._spawn(self._watch())
@@ -305,6 +394,7 @@ class HostController:
         for host_id in victims:
             await self._terminate_confirmed(host_id)
         self._host_id = None
+        self._wake_ended("failed")
         self._failure = (episode, exc)
         self._cooldown_until = self.clock.now() + min(exc.retry_after_s or WAKE_FAILED_RETRY_S, COOLDOWN_MAX_S)
         self._emit("wake_failed", episode=episode, code=exc.code)
@@ -351,6 +441,7 @@ class HostController:
         if host_id:
             await self._terminate_confirmed(host_id)
         self._host_id = None
+        self._wake_ended(reason)
         self._emit("sleep", reason=reason)
         self._set_state(ASLEEP)
 
@@ -380,6 +471,7 @@ class HostController:
                 self._watch_task.cancel()
             self.engine.unbind()
             self._host_id = None
+            self._wake_ended("lost")
             self._emit("host_lost")
             self._set_state(ASLEEP)
 

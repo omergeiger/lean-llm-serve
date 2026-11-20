@@ -32,6 +32,7 @@ from .guard import FailedAuthThrottle
 from .limits import Limits
 from .scheduler import Scheduler, SchedulerConfig
 from .store import Store
+from .wakes import WakeLedger
 
 log = logging.getLogger("lean_llm_serve")
 
@@ -58,11 +59,18 @@ async def _on_unexpected(request: Request, exc: Exception) -> JSONResponse:
     return _error_response(ApiError("internal_error", "internal error"))
 
 
+def _log_host_event(name: str, fields: dict[str, Any]) -> None:
+    """Allow-listed host events only: ids, tier and cause, never content or secrets."""
+    if name == "wake_started":
+        log.info("wake_started wake_id=%s cause=%s key_id=%s tier=%s", fields.get("wake_id"), fields.get("cause"),
+                 fields.get("key_id"), fields.get("tier"))
+
+
 def database_path(settings: Settings) -> str:
     return os.path.join(os.path.expanduser(settings.data_dir), "lls.db")
 
 
-def build_engine_and_host(settings: Settings, clock: Clock) -> tuple[Engine, Any]:
+def build_engine_and_host(settings: Settings, clock: Clock, ledger: WakeLedger | None = None) -> tuple[Engine, Any]:
     """Engine adapter plus the host that powers it, from ENGINE_HOST (mock | static | runpod)."""
     if settings.engine_host == "mock":
         engine = MockEngine(
@@ -89,7 +97,8 @@ def build_engine_and_host(settings: Settings, clock: Clock) -> tuple[Engine, Any
         extra_env={"MODEL_SHA256": settings.model_sha256, "MODEL_HF_REPO": settings.model_hf_repo,
                    "MODEL_FILE": settings.model_file},
     )
-    return llama, HostController(runpod, llama, clock, HostConfig.from_settings(settings))
+    cfg = HostConfig.from_settings(settings)
+    return llama, HostController(runpod, llama, clock, cfg, on_event=_log_host_event, ledger=ledger)
 
 
 def create_app(
@@ -106,13 +115,19 @@ def create_app(
     if store is None:
         # The test resolver has no keys, so its quota counters live in memory; real deployments use the file.
         store = Store.open(":memory:" if settings.auth_mode == "test" else database_path(settings))
+    ledger = WakeLedger(store, clock)
     if engine is None:
-        engine, built_host = build_engine_and_host(settings, clock)
+        engine, built_host = build_engine_and_host(settings, clock, ledger)
         host = host or built_host
     host = host or StaticHost(engine)  # injected engine without a host: always ready
-    scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock, gate=host)
+    scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock, gate=host,
+                          on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs))
     if isinstance(host, HostController):
         host.running = lambda: scheduler.stats()["running"]
+        host.p0_active = lambda: (scheduler.stats()["queued_p0"] > 0
+                                  or scheduler.stats()["running"] > scheduler.stats()["running_p1"])
+        if host.ledger is None:  # injected controller (tests): same store, same limits
+            host.ledger = ledger
         if hasattr(engine, "on_lost"):
             engine.on_lost = host.host_lost
 
@@ -156,5 +171,6 @@ def create_app(
     app.state.throttle = FailedAuthThrottle(clock)
     app.state.limits = Limits(settings, store, clock)
     app.state.scheduler = scheduler
+    app.state.ledger = ledger
     app.state.host = host
     return app

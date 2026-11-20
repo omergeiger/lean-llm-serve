@@ -55,3 +55,12 @@ def test_tier_check_constraint():
         s.conn.execute(
             "INSERT INTO keys (id, name, tier, key_hash, prefix, created_at) VALUES ('a', 'a', 'P9', 'h', 'p', 1)"
         )
+
+
+def test_migration_2_adds_wakes_awake_daily_and_gpu_s():
+    s = Store.open(":memory:")
+    assert s.conn.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+    cols = {r["name"] for r in s.conn.execute("PRAGMA table_info(wakes)")}
+    assert {"key_id", "tier", "cause", "ready_at", "ended_at", "end_reason"} <= cols
+    assert {r["name"] for r in s.conn.execute("PRAGMA table_info(awake_daily)")} == {"day", "p0_s", "p1_only_s"}
+    assert "gpu_s" in {r["name"] for r in s.conn.execute("PRAGMA table_info(usage_daily)")}
