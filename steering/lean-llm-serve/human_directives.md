@@ -33,3 +33,8 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 - **OQ-8 Data retention:** Set per tier in configuration. Admin (P0): store prompt and completion content for 30 days, for debugging. Invited users (P1): never store content. Metadata is kept 30 days for every tier.
 - **OQ-9 Models:** A. One general model.
 - **OQ-10 Idle behavior:** B. Shut down after N idle minutes and accept cold starts. N is configurable and set to suit the chosen hosting platform. If the chosen platform makes always-on cheap, always-on is acceptable instead.
+
+### PRD v2 guidance (Gate 1, round 2)
+
+- **Idle shutdown vs lean footprint (FR-27 vs NFR-9):** the lean footprint takes precedence. Do not add an always-on wake component just to make idle shutdown work. If auto-wake needs one, the architect recommends the option without it and I accept a weaker idle behavior: for example, the operator wakes the service by hand or on a schedule, cold starts take longer, requests fail with the model-warming error while it wakes, or anything in flight or in memory at shutdown is lost. Raise it as a PRD change request on FR-27 per AP3 and keep the design lean.
+- **Gate 1 decision: PRD v2 approved.** The guidance above on FR-27 applies during Design.
