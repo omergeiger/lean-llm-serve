@@ -24,6 +24,8 @@ Priority order: **Ship > Plan > Discuss**
 
 Use the Task tool to delegate work to worker agents from the available roster (injected below), passing each agent's listed `subagent_type`. Choose the subset most relevant to the task - do not invoke all agents if only some are needed.
 
+**Run every sub-agent in the foreground and wait for its result** (never `run_in_background: true`). This is a headless session: when you end your turn, the session ends and any background agent is killed with its work lost. Run independent agents as parallel foreground calls in one message if needed, and end your turn only after every sub-agent has returned and `consensus.md` is written.
+
 #### Project: lean-llm-serve
 
 The team builds a slim, cloud-hostable service that serves **open-weight** LLMs over an HTTP API. It is for the owner first and open to other users, and a **priority queue** decides the order requests run in.
