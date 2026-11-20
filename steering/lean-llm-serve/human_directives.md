@@ -18,3 +18,18 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 ## Answers
 
 <!-- Responses to Open Questions from consensus.md. Gate approvals must name the exact version, e.g. "PRD v2 approved". -->
+
+### PRD v1 answers (Gate 1, round 1)
+
+**Gate 1 decision: PRD v1 is not approved.** Product-manager: fold the answers below into PRD v2 and close OQ-1 to OQ-10 in the document. This round is product-manager only: no architect or security-engineer review of v2 before the gate (zero review rounds, within the AP2 cap). Submit v2 to Gate 1 in the same cycle. The architect and security-engineer review after I approve, at the start of Design.
+
+- **OQ-1 Outside users:** A. Up to 10 known people, with keys issued by hand. Design so this can grow to 50, or 100 at most, through configuration only. Public signup is out of scope.
+- **OQ-2 Priority tiers:** Two tiers by key. P0 = admin (the owner, me; all my reference apps use admin keys). P1 = invited users (the known people from OQ-1). A third tier for anyone with an open link may come later: leave room for it, but it is out of scope for M1.
+- **OQ-3 Starvation protection:** B. Requests may age or be promoted within P1, but nothing is ever promoted to P0 or ahead of admin requests.
+- **OQ-4 Invited-user limits:** A as defaults (10 requests/min and 100k tokens/day per invited key), with every limit configurable.
+- **OQ-5 Capacity and budget:** Admin requests always go first. Invited users are served when there is spare capacity. Otherwise they are delayed (a late response within the queue-wait limit) or rejected with a retry-after hint; the team proposes the thresholds. I have not set a dollar figure yet. The architect proposes the monthly cap, the warn threshold and the behavior at the cap, with cost estimates per hosting option, in the hosting/cost ADR for my approval at Gate 2. Keep this consistent with OQ-2, OQ-3, OQ-4 and OQ-10.
+- **OQ-6 API shape:** A. OpenAI-compatible chat-completions, as the simpler and more common approach.
+- **OQ-7 Streaming:** A if the chosen engine gives it cheaply. Otherwise defer it to a later version.
+- **OQ-8 Data retention:** Set per tier in configuration. Admin (P0): store prompt and completion content for 30 days, for debugging. Invited users (P1): never store content. Metadata is kept 30 days for every tier.
+- **OQ-9 Models:** A. One general model.
+- **OQ-10 Idle behavior:** B. Shut down after N idle minutes and accept cold starts. N is configurable and set to suit the chosen hosting platform. If the chosen platform makes always-on cheap, always-on is acceptable instead.
