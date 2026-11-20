@@ -2,24 +2,26 @@
 
 | Version | Status | Date |
 |---|---|---|
-| v1 | Awaiting approval | 2026-11-20 |
+| v2 | Awaiting approval | 2026-11-20 |
 
 ## 1. Objective
 
-The owner runs several personal LLM applications that all call a closed, hosted model API today. They want a small service, under their own control, that serves open-weight LLMs over HTTP from a single cloud host. The owner is the main user. A few outside users can also get access, and a priority queue makes sure the owner's interactive work runs first. The outcome for M1 is a service with few moving parts and a predictable bill. It authenticates every caller, orders requests by priority tier, enforces usage and cost limits, and returns reliable structured (JSON) output. That is enough for the three reference applications to run on it unchanged in shape. M2+ builds agentic application support on top of the same service. M1 must leave room for M2 without building any of it.
+The owner runs several personal LLM applications that all call a closed, hosted model API today. They want a small service, under their own control, that serves one open-weight LLM over HTTP from a single cloud host. The owner (admin) is the main user. Up to 10 invited people can also get access, and a two-tier priority queue makes sure admin requests always run first. The outcome for M1 is a service with few moving parts and a predictable bill. It authenticates every caller, speaks the OpenAI-compatible chat-completions API, orders requests by tier, enforces usage and cost limits, and returns reliable structured (JSON) output. That is enough for the three reference applications to run on it unchanged in shape. M2+ builds agentic application support on top of the same service. M1 must leave room for M2 without building any of it.
 
 ## 2. Target Users and Personas
 
 | Persona | Who | What they need |
 |---|---|---|
-| **Owner** | The person who funds and runs the service. Builds the reference apps. | Their interactive requests run first. Structured JSON output they can rely on. A hard cap on spend. A simple way to add, change and revoke outside users. Visibility into usage and cost. |
-| **Owner as operator** | The same person doing operations. | Deploy and tear down from one runbook. Set the model, limits and keys through configuration, with no code changes. A health and readiness view. Idle cost kept low. |
-| **Outside user** | A small number of people the owner invites (who exactly is OQ-1). | A documented API with an API key. Clear errors when they are rate-limited, over quota or deprioritized, with a hint about when to retry. Fair treatment within their tier. Their prompts are not kept longer than necessary (OQ-8). |
-| **App developer** | The owner, wiring a reference app to the service. | An API shape that existing client libraries already speak (OQ-6), so moving an app to the service is mostly a change of base URL, key and model name. |
+| **Admin (owner)** | The person who funds and runs the service and builds the reference apps. All reference apps use admin keys. | Their requests always run first. Structured JSON output they can rely on. A hard cap on spend. A simple way to add, change and revoke invited users. Visibility into usage and cost. Prompt and completion content kept 30 days for debugging. |
+| **Admin as operator** | The same person doing operations. | Deploy and tear down from one runbook. Set the model, limits, retention and keys through configuration, with no code changes. A health and readiness view. Idle cost kept low (idle shutdown). |
+| **Invited user** | Up to 10 people the admin knows personally, each with a hand-issued key. Can grow to 50, or 100 at most, through configuration only. | A documented OpenAI-compatible API with an API key. Served when there is spare capacity. Clear errors when they are rate-limited, over quota or the queue is busy, with a hint about when to retry. Fair treatment among invited users. Their prompts and completions are never stored. |
+| **App developer** | The admin, wiring a reference app to the service. | An API shape stock client libraries already speak, so moving an app to the service is mostly a change of base URL, key and model name. |
+
+A future open-link user persona (anyone with a shared link) is out of scope for M1. See section 11.
 
 ## 3. Reference Use Cases
 
-All three apps call a closed hosted model today. This section describes their workloads so M1 can serve them. **No changes to those repositories are planned here.** Moving an app to this service is the owner's separate decision and separate work.
+All three apps call a closed hosted model today. This section describes their workloads so M1 can serve them. **No changes to those repositories are planned here.** Moving an app to this service is the owner's separate decision and separate work. All three would use admin (P0) keys.
 
 ### 3.1 DebatingAgents
 
@@ -28,8 +30,8 @@ All three apps call a closed hosted model today. This section describes their wo
 - **Latency tolerance:** low. A person waits on every turn and the button is disabled until it finishes. Seconds matter. A moderator decision should feel near-instant, and a speaker turn should start appearing or finish within tens of seconds.
 - **Output format needs:** plain text for turns. JSON matching a schema for moderator decisions and persona synthesis. It sends no sampling parameters (no temperature or top-p).
 - **Expected volume:** one user, short sessions. Roughly 10-40 calls per session and a few sessions per week. Bursty: one request at a time, back to back.
-- **Proposed priority tier:** P0 (owner interactive).
-- **Needs on an open-weight backend:** a chat-style endpoint with system and user messages and a max-tokens limit. Schema-constrained JSON output. Prompts of several thousand tokens (the transcript grows each turn). The web-search persona builder needs server-side tools. That is out of scope for M1 (see M2+), so in M1 that one feature would need search done outside the service or would be unavailable. Today it calls the hosted API through a small dev-server proxy that holds the key. The proxy would point at this service instead.
+- **Priority tier:** P0 (admin key).
+- **Needs on an open-weight backend:** a chat-completions endpoint with system and user messages and a max-tokens limit. Schema-constrained JSON output. Prompts of several thousand tokens (the transcript grows each turn). The web-search persona builder needs server-side tools. That is out of scope for M1 (see M2+), so in M1 that one feature would need search done outside the service or would be unavailable. Today it calls the hosted API through a small dev-server proxy that holds the key. The proxy would point at this service instead.
 
 ### 3.2 TextAuditAI
 
@@ -38,7 +40,7 @@ All three apps call a closed hosted model today. This section describes their wo
 - **Latency tolerance:** medium. A person waits behind a spinner, and the app gives up at 60 seconds. The whole request, including queue wait, must finish well under 60 seconds.
 - **Output format needs:** strict JSON matching an edit schema. Edits quote text from the input exactly, so the model must follow instructions precisely. Invalid JSON is a hard failure.
 - **Expected volume:** one user, roughly 5-50 calls per day. Input about 1,000-1,600 tokens (message, context and instructions). Output a few hundred to about 1,500 tokens.
-- **Proposed priority tier:** P0 (owner interactive).
+- **Priority tier:** P0 (admin key).
 - **Needs on an open-weight backend:** an HTTP call in place of the CLI. Schema-constrained JSON output. A model good enough to quote spans exactly and keep edits from overlapping (the app already drops bad edits, so occasional misses are tolerable). End-to-end latency under 60 s at P0.
 - **M2 relevance:** an agentic, multi-turn version of TextAuditAI is the first M2 target (see section 11).
 
@@ -49,8 +51,8 @@ All three apps call a closed hosted model today. This section describes their wo
 - **Latency tolerance:** medium. A student waits for the passage and the feedback, so up to about 10-30 seconds per step is acceptable. It is not batch work, but a few seconds of queue wait is fine.
 - **Output format needs:** JSON for vocabulary lists, questions and grading results. Today these come from prompt instructions and are parsed after the fact (not schema-enforced), so schema-constrained output would make them more reliable. Plain text for passages. It uses two sampling temperatures (higher for creative content, lower for grading), so the API must accept a temperature.
 - **Expected volume:** low today, a few sessions per day at most. If students use it directly, several sessions could run at once.
-- **Proposed priority tier:** P1 (standard interactive), because it tolerates a little queue wait and should not delay the owner's P0 work. The owner may choose P0 instead.
-- **Needs on an open-weight backend:** an endpoint its existing framework can talk to through a stock client library (the code would switch to an open-API-compatible chat client). Temperature control. JSON output. Passages of up to about 400 words at a controlled reading level. Output of about 600 tokens per call is enough.
+- **Priority tier:** P0 (admin key), per the human's decision that all reference apps use admin keys.
+- **Needs on an open-weight backend:** an endpoint its existing framework can talk to through a stock OpenAI-compatible chat client (the code would switch client class). Temperature control. JSON output. Passages of up to about 400 words at a controlled reading level. Output of about 600 tokens per call is enough.
 
 ### 3.4 Cross-cutting needs
 
@@ -63,153 +65,170 @@ All three apps call a closed hosted model today. This section describes their wo
 | Tools or web search | one feature (M2) | M2 version | no |
 | End-to-end latency | seconds per turn | under 60 s | 10-30 s per step |
 | Volume | low, bursty | low | low, may have parallel sessions |
+| Tier | P0 | P0 | P0 |
 
 ## 4. Scope (M1)
 
 M1 is LLM serving only:
 
-1. An authenticated HTTP API for chat-style text generation from one or more open-weight models (how many is OQ-9). Schema-constrained JSON output is supported, and streaming depends on OQ-7.
-2. A priority queue that runs requests in order of their priority tier.
-3. Per-user identity through API keys, with each key mapped to a tier and quotas.
-4. Usage tracking, per-user quotas and a global cost guard enforced as product rules.
-5. A mock engine so everything runs and is tested on a GPU-less Mac.
-6. Packaging and a runbook the human uses to deploy to one cloud host (agents never deploy).
-7. Docs: API reference, operator guide and onboarding guide for outside users.
-8. M2 extension points: the API reserves fields for tools and sessions, and refuses them clearly in M1.
+1. An authenticated, OpenAI-compatible chat-completions API serving one general open-weight model. Schema-constrained JSON output is supported. Streaming is included only if the chosen engine provides it cheaply (decided with the engine at Gate 2).
+2. A two-tier priority queue: P0 (admin) always first, P1 (invited users) on spare capacity.
+3. Per-user identity through hand-issued API keys, each mapped to a tier, quotas and a retention rule. Up to 10 invited keys at launch, configurable up to 100.
+4. Usage tracking, per-key quotas and a global cost guard enforced as product rules.
+5. Per-tier content retention: admin content kept 30 days, invited-user content never stored, metadata kept 30 days for all.
+6. Idle shutdown after a configurable number of minutes, with cold starts accepted.
+7. A mock engine so everything runs and is tested on a GPU-less Mac.
+8. Packaging and a runbook the human uses to deploy to one cloud host (agents never deploy).
+9. Docs: API reference, operator guide and onboarding guide for invited users.
+10. M2 extension points: the API reserves fields for tools and sessions, and refuses them clearly in M1. The tier model leaves room for a later third tier.
 
 ## 5. Non-Goals
 
 - Proxying, or falling back to, any closed-model API.
 - Tool calls, web search, MCP, memory, sessions held on the server, agent loops or multi-agent orchestration (M2+).
+- A third tier for open-link users, public signup or self-service key issuance.
+- Serving more than one model at a time, or swapping models on demand.
 - Training, fine-tuning or hosting adapters for users.
 - Embeddings, image, audio or other non-text modalities.
+- Any API shape other than OpenAI-compatible chat-completions and model listing (for example legacy text completions or the Anthropic Messages shape).
 - High availability, multiple regions, autoscaling across several GPU hosts, Kubernetes, service mesh or managed ML platforms.
 - A chat web UI or end-user front end.
-- Billing, payments or self-service signup for outside users.
+- Billing or payments for invited users.
 - Any change to the three reference repositories.
 
 ## 6. User Stories
 
-- **US-1:** As the owner, I want my interactive requests to run before anyone else's queued requests so that my apps feel responsive even when outside users are active.
-- **US-2:** As the owner, I want to ask for JSON that matches a schema and get either valid JSON or a clear error so that my apps never parse broken output as a success.
-- **US-3:** As the owner, I want a hard monthly spend limit that the service enforces so that a runaway client or outside user cannot surprise me with a bill.
-- **US-4:** As the operator, I want to add, change the tier of and revoke an outside user's key without redeploying so that sharing access is cheap and reversible.
+- **US-1:** As the admin, I want my requests to run before any invited user's queued request so that my apps feel responsive even when invited users are active.
+- **US-2:** As the admin, I want to ask for JSON that matches a schema and get either valid JSON or a clear error so that my apps never parse broken output as a success.
+- **US-3:** As the admin, I want a hard monthly spend limit that the service enforces so that a runaway client or invited user cannot surprise me with a bill.
+- **US-4:** As the operator, I want to add, change the quotas of and revoke an invited user's key without redeploying so that sharing access is cheap and reversible.
 - **US-5:** As the operator, I want per-user usage (requests, tokens, compute time, queue wait) so that I can see who uses what and tune limits.
 - **US-6:** As the operator, I want to deploy and tear down the service from one runbook so that hosting stays a short, repeatable human step.
-- **US-7:** As an outside user, I want clear errors with a retry hint when I am over quota or the queue is full so that my client can back off correctly.
-- **US-8:** As the app developer, I want an API my existing client libraries already speak so that moving an app over is mostly a configuration change.
-- **US-9:** As the app developer, I want to send a lower priority on a request than my key's default so that background or bulk jobs do not compete with my interactive work.
-- **US-10:** As a contributor, I want the whole service to run and pass its tests on a GPU-less laptop with a mock engine so that development needs no cloud resources.
+- **US-7:** As an invited user, I want clear errors with a retry hint when I am over quota or the service is busy with admin work so that my client can back off correctly.
+- **US-8:** As the app developer, I want an OpenAI-compatible API so that moving an app over is mostly a configuration change with a stock client library.
+- **US-9:** As the admin, I want the stored content of my requests for 30 days so that I can debug bad outputs from my apps.
+- **US-10:** As an invited user, I want my prompts and completions never stored so that I can trust the service with my text.
+- **US-11:** As the operator, I want the service to shut down when idle and come back on demand so that I do not pay for an idle GPU.
+- **US-12:** As a contributor, I want the whole service to run and pass its tests on a GPU-less laptop with a mock engine so that development needs no cloud resources.
 
 ## 7. Functional Requirements
 
 Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the design shows it costs too much (decided at Gate 2).
 
-**Generation API**
+**Generation API (OpenAI-compatible)**
 
-- **FR-1 (Must):** The service exposes a chat-style generation endpoint. It accepts an ordered list of messages with roles system, user and assistant, a model identifier and a max output tokens value, and returns the generated text, the stop reason and input and output token counts. *Serves: all.*
-- **FR-2 (Must):** The generation endpoint accepts optional `temperature` and `top_p`. When they are left out, the model's configured defaults apply. *Serves: Tutor; DebatingAgents relies on the defaults.*
-- **FR-3 (Must):** A request can include a JSON schema. The successful response is then JSON that parses and validates against that schema. If the service cannot produce valid output, it returns an explicit error and never a success containing invalid JSON. *Serves: all; critical for TextAuditAI.*
-- **FR-4 (Must):** The API follows the compatibility choice in OQ-6. A reference-app-shaped request built with a stock client library for that API succeeds by changing only the base URL, API key and model name. *Serves: all.*
-- **FR-5 (Should, depends on OQ-7):** A request can ask for a streamed response. Tokens are delivered as they are generated, and the final event carries the token usage. *Serves: DebatingAgents, outside users.*
-- **FR-6 (Must):** A model-listing endpoint returns the models the service currently serves and each model's maximum context length. *Serves: all.*
+- **FR-1 (Must):** The service exposes `POST /v1/chat/completions` following the OpenAI-compatible chat-completions shape. It accepts an ordered list of messages with roles system, user and assistant, a model identifier and a max output tokens value, and returns the generated text, the finish reason and prompt and completion token counts in the standard response fields. *Serves: all.*
+- **FR-2 (Must):** The endpoint accepts optional `temperature` and `top_p`. When they are left out, the model's configured defaults apply. Other standard request fields the service does not support are either ignored as documented or rejected with the unsupported-feature error; the API reference lists which. *Serves: Tutor; DebatingAgents relies on the defaults.*
+- **FR-3 (Must):** A request can ask for structured output with a JSON schema through the standard `response_format` field. The successful response is then JSON that parses and validates against that schema. If the service cannot produce valid output, it returns an explicit error and never a success containing invalid JSON. *Serves: all; critical for TextAuditAI.*
+- **FR-4 (Must):** A reference-app-shaped request built with a stock OpenAI-compatible client library succeeds by changing only the base URL, API key and model name. *Serves: all.*
+- **FR-5 (Should):** If the engine chosen at Gate 2 provides streaming at little extra cost, a request can set `stream: true` and receive tokens as server-sent events as they are generated, with token usage available at the end. If not, streaming is deferred to a later version, and `stream: true` is rejected with the unsupported-feature error. *Serves: DebatingAgents, invited users.*
+- **FR-6 (Must):** `GET /v1/models` returns the one model the service serves and its maximum context length. *Serves: all.*
 - **FR-7 (Must):** Each request is checked against configurable limits for input tokens and output tokens (overall and per tier). A request over a limit is rejected before it is queued, with a 4xx error naming the limit. *Serves: all; cost control.*
-- **FR-8 (Must):** Every error response uses one documented JSON shape with a stable machine-readable code and a human-readable message. At minimum there are distinct codes for: unauthenticated, forbidden, invalid request, unsupported feature, quota exceeded, queue full, queue wait timeout, model warming or unavailable, generation timeout, structured output failure, budget cap reached and internal error. Rate-limit, quota and queue errors include a retry-after hint. *Serves: all.*
+- **FR-8 (Must):** Every error response uses one documented JSON shape compatible with the OpenAI-style error object, with a stable machine-readable code and a human-readable message. At minimum there are distinct codes for: unauthenticated, forbidden, invalid request, unsupported feature, quota exceeded, queue full, queue wait timeout, model warming or unavailable, generation timeout, structured output failure, budget cap reached and internal error. Rate-limit, quota, queue, warming and budget errors include a retry-after hint. *Serves: all.*
 
 **Access**
 
-- **FR-9 (Must):** Every endpoint except liveness and readiness requires an API key sent in a request header. A missing or invalid key returns 401. Keys never appear in URLs or logs. *Serves: all.*
-- **FR-10 (Must):** Each key maps to a user identity, a default priority tier, a maximum allowed tier and quota settings. *Serves: all.*
-- **FR-11 (Must):** The operator can create, list, change the tier or quotas of, and revoke keys without a redeploy or code change. A revoked key is refused within 60 seconds. A newly created key's secret value is shown to the operator once. *Serves: owner, outside users.*
+- **FR-9 (Must):** Every endpoint except liveness and readiness requires an API key sent as a bearer token in the standard header. A missing or invalid key returns 401. Keys never appear in URLs or logs. *Serves: all.*
+- **FR-10 (Must):** Each key maps to a user identity and a tier (P0 admin or P1 invited). The tier comes from the key only: a request cannot raise or choose its tier. Each key also carries quota settings and follows its tier's retention rule. *Serves: all.*
+- **FR-11 (Must):** The operator can create, list, change the quotas of, and revoke keys without a redeploy or code change. A revoked key is refused within 60 seconds. A newly created key's secret value is shown to the operator once. *Serves: admin, invited users.*
+- **FR-12 (Must):** The maximum number of active invited keys is a configuration value, 10 by default, and can be raised to at most 100 without a code change. Creating a key beyond the configured maximum is refused with a clear message. *Serves: operator.*
 
 **Priority queue**
 
-- **FR-12 (Must):** Queued requests are dispatched in strict tier order (P0 before P1 before P2), and first-in, first-out within a tier. This is changed only by the starvation rule chosen in OQ-3. *Serves: all.*
-- **FR-13 (Must):** A request can ask for a tier lower than or equal to its key's maximum tier. If it asks for a higher one, the request is rejected with 403 (it is not silently downgraded). With no tier given, the key's default tier is used. *Serves: owner, outside users.*
-- **FR-14 (Must):** Each tier has a configurable maximum queue depth and maximum queue wait. A request arriving at a full tier is rejected immediately. A request that waits longer than its tier's maximum is removed and failed. Both cases return the matching error code with a retry-after hint. *Serves: all.*
-- **FR-15 (Must):** If a client disconnects or cancels, its queued request is removed from the queue. A running request is stopped wherever the engine allows it. Either way, the capacity is released. *Serves: all; cost control.*
-- **FR-16 (Must):** A configurable maximum total time applies to each request. A client may set a shorter one, but never a longer one. *Serves: TextAuditAI (60 s budget), all.*
-- **FR-17 (Must):** A running request is never preempted (killed or paused) in M1. Priority affects only which queued request starts next. *Serves: all.*
+- **FR-13 (Must):** P0 requests always dispatch before any queued P1 request. No P1 request is ever promoted to P0 or started ahead of a queued P0 request. P0 requests run first-in, first-out among themselves. *Serves: all.*
+- **FR-14 (Must):** P1 requests start only when there is spare capacity: no P0 request is queued and an engine slot is free. Within P1, ordering may use aging (longer-waiting requests move ahead of newer ones) and fairness across keys, so that one invited key cannot starve the others. Aging never moves a request into or ahead of P0. *Serves: invited users.*
+- **FR-15 (Must):** Each tier has a configurable maximum queue depth and maximum queue wait. A P1 request arriving when the P1 queue is full is rejected immediately. A request that waits longer than its tier's maximum is removed and failed. Both cases return the matching error code with a retry-after hint. A delayed P1 request that starts within its wait limit gets a normal (late) response. Proposed starting defaults, to be refined by the architect: P0 max wait 45 s; P1 max wait 30 s and max depth 20. *Serves: all.*
+- **FR-16 (Must):** If a client disconnects or cancels, its queued request is removed from the queue. A running request is stopped wherever the engine allows it. Either way, the capacity is released. *Serves: all; cost control.*
+- **FR-17 (Must):** A configurable maximum total time applies to each request. A client may set a shorter one, but never a longer one. *Serves: TextAuditAI (60 s budget), all.*
+- **FR-18 (Must):** A running request is never preempted (killed or paused) in M1. Priority affects only which queued request starts next. *Serves: all.*
+- **FR-19 (Must):** Tiers are defined in configuration as an ordered list with per-tier queue limits, quota defaults and retention. M1 ships with exactly P0 and P1. Adding a lower tier later must not require changing the API shape. *Serves: future open-link tier.*
 
 **Usage and cost**
 
-- **FR-18 (Must):** For each key, the service records the request count, input and output tokens, queue wait time and generation time. Outcomes are recorded too, including rejections by reason. These counters survive a service restart. *Serves: owner.*
-- **FR-19 (Must):** Per-key quotas are enforced: requests per minute and tokens per day (and per month if OQ-4 calls for it). A request over quota is rejected with the quota error and the time the quota resets. *Serves: outside users, owner.*
-- **FR-20 (Must):** A global cost guard tracks estimated spend for the current month. It applies the budget rule chosen in OQ-5 when the warning and cap thresholds are crossed. The operator can read the current estimate and both thresholds. *Serves: owner.*
-- **FR-21 (Must):** The operator can get a usage report per key and in total, for a chosen day or month, as JSON. *Serves: owner.*
+- **FR-20 (Must):** For each key, the service records the request count, input and output tokens, queue wait time and generation time. Outcomes are recorded too, including rejections by reason. These counters survive a service restart. *Serves: admin.*
+- **FR-21 (Must):** Per-key quotas are enforced: requests per minute and tokens per day. Defaults for invited keys are 10 requests per minute and 100,000 tokens per day. Admin keys have no per-key quota by default. Every limit is configurable globally per tier and per key. A request over quota is rejected with the quota error and the time the quota resets. *Serves: invited users, admin.*
+- **FR-22 (Must):** A global cost guard tracks estimated spend (including idle hosting time) for the current month against a configurable monthly cap and warn threshold. When the warn threshold is crossed, a status appears in the usage report and the readiness response. When the cap is reached, the service applies the configured behavior-at-cap. The cap value, warn threshold and behavior-at-cap are proposed by the architect in the hosting and cost ADR and approved by the human at Gate 2. Whatever is chosen must not refuse admin requests while still serving invited ones. *Serves: admin.*
+- **FR-23 (Must):** The operator can get a usage report per key and in total, for a chosen day or month, as JSON, including the current cost estimate and both thresholds. *Serves: admin.*
+
+**Data retention**
+
+- **FR-24 (Must):** Retention is set per tier in configuration. Defaults: P0 stores prompt and completion content for 30 days for debugging; P1 never stores prompt or completion content anywhere (not in logs, stores or error reports); request metadata (time, key ID, tier, model, token counts, queue wait, duration, outcome) is kept 30 days for every tier. Data past its retention period is deleted automatically. *Serves: admin, invited users.*
+- **FR-25 (Must):** The operator can look up stored P0 content by request ID or time range, and can purge it early. *Serves: admin.*
 
 **Operations**
 
-- **FR-22 (Must):** A liveness endpoint reports that the process is up. A readiness endpoint reports whether the model is loaded and the service can take work. While the model is loading, generation requests either wait in the queue (within the queue-wait limit) or get the model-warming error. No queued request is silently dropped. *Serves: all.*
-- **FR-23 (Must):** All configuration (model choice, limits, tiers, quotas, budget, model cache path, ports) is set through environment variables or a config file referenced by one. Every variable is listed in a committed `.env.example` with placeholder values. No secret is committed. *Serves: operator.*
-- **FR-24 (Must):** The service can run with a mock engine that needs no GPU and no model weights. The full automated test suite, including priority-ordering and quota tests, passes on a GPU-less Mac with it. *Serves: development.*
-- **FR-25 (Must):** Model weights are never stored in the repository. Their cache location is configurable, and by default it is the engine's standard cache or `~/.cache/lean-llm-serve/models/`. *Serves: operator.*
-- **FR-26 (Must):** Request logs hold metadata only (time, key ID, tier, model, token counts, queue wait, duration, outcome), following the retention rule chosen in OQ-8. Prompt and completion content is not logged unless OQ-8 allows it. *Serves: outside users, owner.*
-- **FR-27 (Must):** The repository has the packaging needed to run the service on one cloud host of the chosen provider. It also has a human-run deploy and teardown runbook, `deploy/RUNBOOK.md`, that names every step that creates or bills cloud resources. Agents never run those steps. *Serves: operator.*
-- **FR-28 (Must):** User-facing docs cover the API reference (every endpoint, field and error code), an operator guide (configuration, keys, limits, usage, budget) and an outside-user onboarding guide. *Serves: all personas.*
+- **FR-26 (Must):** A liveness endpoint reports that the process is up. A readiness endpoint reports whether the model is loaded and the service can take work. While the model is loading, generation requests either wait in the queue (within the queue-wait limit) or get the model-warming error with a retry-after hint. No queued request is silently dropped. *Serves: all.*
+- **FR-27 (Must):** After a configurable number of idle minutes (N), the service releases its billed compute (the model host stops or scales to zero). The next request starts it again without operator action, and that request either completes within its limits or gets the model-warming error with a retry-after hint. N defaults to a value suited to the chosen hosting platform. If the chosen platform makes always-on cheap, the operator may disable idle shutdown by configuration. *Serves: admin, operator.*
+- **FR-28 (Must):** All configuration (model choice, limits, tiers, quotas, retention, budget, idle minutes, model cache path, ports) is set through environment variables or a config file referenced by one. Every variable is listed in a committed `.env.example` with placeholder values. No secret is committed. *Serves: operator.*
+- **FR-29 (Must):** The service can run with a mock engine that needs no GPU and no model weights. The full automated test suite, including priority-ordering, quota and retention tests, passes on a GPU-less Mac with it. *Serves: development.*
+- **FR-30 (Must):** Model weights are never stored in the repository. Their cache location is configurable, and by default it is the engine's standard cache or `~/.cache/lean-llm-serve/models/`. *Serves: operator.*
+- **FR-31 (Must):** The repository has the packaging needed to run the service on one cloud host of the chosen provider. It also has a human-run deploy and teardown runbook, `deploy/RUNBOOK.md`, that names every step that creates or bills cloud resources. Agents never run those steps. *Serves: operator.*
+- **FR-32 (Must):** User-facing docs cover the API reference (every endpoint, field and error code), an operator guide (configuration, keys, limits, retention, idle shutdown, usage, budget) and an invited-user onboarding guide (including the retention promise and busy-service behavior). *Serves: all personas.*
 
 **M2 extension points (reserved, not implemented)**
 
-- **FR-29 (Must):** The request schema reserves fields for tool definitions, tool-call and tool-result messages, and a client-supplied session or conversation ID. In M1, a request that uses tool fields is rejected with the unsupported-feature error. A session ID is accepted and recorded in the request metadata, but it has no effect on generation. *Serves: M2 readiness.*
+- **FR-33 (Must):** The OpenAI-compatible tool fields (tool definitions, tool-call and tool-result messages) are recognized and, in M1, rejected with the unsupported-feature error. A client-supplied session or conversation ID field is accepted and recorded in the request metadata, but it has no effect on generation. *Serves: M2 readiness.*
 
 ## 8. Non-Functional Requirements
 
 Latency targets apply to a warm service on the chosen hosting, measured at the service boundary.
 
 - **NFR-1 Service overhead:** excluding generation time, the service adds at most 50 ms p95 per request (auth, quota check, queueing with an empty queue, response). Measured locally with the mock engine at 20 concurrent requests.
-- **NFR-2 Priority latency:** with any number of lower-tier requests queued, a new P0 request starts within the time it takes for one engine slot to free up. With the mock engine at 50 queued P1 and P2 requests, 100% of P0 requests start before any P1 or P2 request that was queued earlier. Measured by a local load test.
+- **NFR-2 Priority latency:** with any number of P1 requests queued, a new P0 request starts within the time it takes for one engine slot to free up. With the mock engine at 50 queued P1 requests, 100% of P0 requests start before any P1 request that was queued earlier and still waiting. Measured by a local load test.
 - **NFR-3 Throughput floor:** on the chosen deployment, warm, a single request generates at least 30 output tokens per second. With the chosen model this lets a TextAuditAI-shaped request (about 1,600 input tokens, 1,500 output tokens, schema-constrained) finish in 60 s or less at p95 when no other P0 work is queued.
 - **NFR-4 Interactive responsiveness:** warm, a DebatingAgents-shaped moderator decision (JSON, 256 output tokens max) finishes in 10 s or less at p95. If streaming is in scope, time to first token for a P0 request with no P0 queue is 2 s or less at p95.
 - **NFR-5 Concurrency:** the service handles at least 4 simultaneous in-flight requests (if the engine supports batching) and accepts at least 100 queued requests without errors or memory growth over 10 minutes of sustained load. Measured with the mock engine.
-- **NFR-6 Cold start:** if the idle policy (OQ-10) allows the model or host to stop, the first request after idle either finishes within the cold-start limit chosen in OQ-10 or receives the model-warming error with a retry-after hint. It never hangs past its timeout.
-- **NFR-7 Idle cost:** monthly cost when no requests are made stays at or below the idle-cost target chosen in OQ-5 and OQ-10.
-- **NFR-8 Active cost:** monthly spend never goes past the hard cap from OQ-5 by more than the cost of the requests already running when the cap was reached.
-- **NFR-9 Footprint:** the M1 deployment runs on one host with no more than two long-running processes or containers (the service and the inference engine) plus at most one embedded or file-based store. No other services.
+- **NFR-6 Cold start:** the first request after idle shutdown either finishes within the cold-start limit stated in the hosting ADR (approved at Gate 2) or receives the model-warming error with a retry-after hint. It never hangs past its timeout.
+- **NFR-7 Idle cost:** monthly cost when no requests are made stays at or below the idle-cost target in the approved hosting and cost ADR.
+- **NFR-8 Active cost:** monthly spend never goes past the approved hard cap by more than the cost of the requests already running when the cap was reached.
+- **NFR-9 Footprint:** the M1 deployment runs on one host with no more than two long-running processes or containers (the service and the inference engine) plus at most one embedded or file-based store, which holds keys, usage, metadata and P0 content. No other services. If idle shutdown needs a small always-on wake component, it counts toward this limit and needs a one-line reason in an ADR.
 - **NFR-10 Availability:** there is no uptime SLA in M1. After a crash, the service restarts automatically within 2 minutes. Requests that were queued or running when it crashed fail with a retriable error and are not silently lost. Usage counters lose at most the last 60 seconds of data.
-- **NFR-11 Local test time:** the full automated test suite runs on a GPU-less Mac with the mock engine in 5 minutes or less, without network access to model hubs or cloud APIs.
-- **NFR-12 Secret hygiene:** no API key, token or credential appears in the repository, in logs or in error responses. This is checked by an automated secret scan in the quality gate.
+- **NFR-11 Scale headroom:** with 100 keys configured, the mock-engine tests for auth, quotas, priority and NFR-1 overhead pass without code changes.
+- **NFR-12 Local test time:** the full automated test suite runs on a GPU-less Mac with the mock engine in 5 minutes or less, without network access to model hubs or cloud APIs.
+- **NFR-13 Secret hygiene:** no API key, token or credential appears in the repository, in logs, in stored content or in error responses. This is checked by an automated secret scan in the quality gate.
 
 ## 9. Priority and Access Policy
 
-**Who can access.** Only holders of a valid API key issued by the owner. There is no self-service signup. The owner holds one or more keys at the owner tier. Outside users each get their own key (who they are is OQ-1). Unauthenticated requests are refused.
+**Who can access.** Only holders of a valid API key issued by hand by the admin. There is no signup. The admin holds one or more P0 keys, used by all the reference apps. Invited users are up to 10 people the admin knows personally, each with their own P1 key. The cap on invited keys can be raised to 50, or 100 at most, through configuration only. Unauthenticated requests are refused.
 
-**Tiers (proposed, final semantics in OQ-2 and OQ-3):**
+**Tiers:**
 
-| Tier | Meaning to users | Who gets it by default |
+| Tier | Meaning to users | Who gets it |
 |---|---|---|
-| **P0 - Owner interactive** | Runs first. Meant for a person waiting at a screen. Lowest queue wait. | Owner keys only. |
-| **P1 - Standard** | Runs when no P0 work is waiting. Short waits are normal when the owner is active. | Outside users, and the owner's less latency-sensitive apps (for example the tutor). |
-| **P2 - Batch** | Runs only when nothing at P0 or P1 is waiting. Can wait minutes. Longest allowed queue wait. | Any key that asks for it per request (for example evaluation runs or bulk jobs). |
+| **P0 - Admin** | Always runs first. Never waits behind an invited user's queued request. | The owner's keys only (including all reference apps). |
+| **P1 - Invited** | Served when there is spare capacity. When the admin is busy, requests are delayed (a late response within the queue-wait limit) or rejected with a retry-after hint. | Invited users. |
+| *(reserved) open-link* | Not in M1. A possible later tier below P1 for anyone with a shared link. | Nobody in M1. |
 
-**How a request gets its priority.** Each key has a default tier and a maximum tier. A request may ask for any tier from P2 up to its key's maximum. It may never go higher. The tier in effect and the queue wait are returned on each response so callers can see how they were treated. The proposal is in OQ-2.
+**How a request gets its priority.** From its key only. A request cannot choose or raise its tier. The tier in effect and the queue wait are returned on each response so callers can see how they were treated.
 
-**Fairness and starvation.** Strict priority can starve P2 and even P1 under sustained P0 load. The proposed rule is in OQ-3.
+**Fairness and starvation.** P0 is strict. Within P1, requests may age and the scheduler may share capacity fairly across invited keys, but nothing is ever promoted to P0 or ahead of an admin request. Under sustained admin load, invited users may get only retry-after errors. That is accepted behavior.
 
-**Quotas and usage limits (proposed defaults, final values in OQ-4):** every non-owner key has a requests-per-minute limit and a daily token limit. Owner keys have no quota by default, but they still count toward the global budget. Limits apply per key and are reported in usage.
+**Quotas and usage limits.** Defaults per invited key: 10 requests per minute and 100,000 tokens per day. Admin keys have no per-key quota by default, but they count toward the global budget. Every limit is configurable per tier and per key without a redeploy, and is reported in usage.
 
-**Cost limits as product rules (final values in OQ-5):**
+**Cost limits as product rules.**
 
-1. There is a monthly budget with two thresholds, warn and hard cap.
-2. When the warn threshold is crossed, the operator is notified through a status shown in the usage report and the readiness response. Service is unchanged.
-3. When the hard cap is reached, the service applies the rule chosen in OQ-5 (proposed: refuse non-owner keys and keep serving the owner up to a small owner-only overrun, then refuse everyone).
-4. Hosting costs while idle count toward the budget. The idle policy is in OQ-10.
+1. There is a monthly budget with a warn threshold and a hard cap. The dollar values and the behavior at the cap are not set in this PRD: the architect proposes them, with cost estimates per hosting option, in the hosting and cost ADR for the human's approval at Gate 2.
+2. When the warn threshold is crossed, the operator sees a status in the usage report and the readiness response. Service is unchanged.
+3. Whatever behavior-at-cap is approved, invited users are cut off no later than admin users are.
+4. Hosting costs while idle count toward the budget. Idle shutdown after N configurable minutes is the default policy; always-on is acceptable if the chosen platform makes it cheap.
 
-**Data policy.** Prompts and completions are handled only to serve the request. What is logged and for how long is in OQ-8.
+**Data policy.** Prompts and completions are handled only to serve the request. Admin (P0) content is stored 30 days for debugging. Invited-user (P1) content is never stored. Metadata is kept 30 days for all tiers. All retention periods are configurable per tier.
 
 ## 10. Success Metrics
 
 - **SM-1:** For each reference use case, a replay harness in this repository (not in the reference repos) sends requests shaped like that app's real requests against the deployed service. 100% of schema-constrained responses are valid against their schema across 50 runs per shape.
-- **SM-2:** TextAuditAI-shaped requests finish in 60 s or less in at least 95% of 50 runs on the deployed service. At least 80% of the edits returned pass the app's own edit-validation rules (exact quote, unique and non-overlapping). This is measured by reimplementing those rules from the documented contract, not by running the app.
-- **SM-3:** In the local priority load test (NFR-2), P0 ordering is correct in 100% of trials, and no request is lost.
-- **SM-4:** Actual spend in the first full month of use is at or below the hard cap, and idle cost is at or below the target in NFR-7.
-- **SM-5:** The owner can onboard an outside user (create key, set tier and quota, hand over docs) in 10 minutes or less without a redeploy, and can revoke them in 1 minute or less.
-- **SM-6:** A first deploy from the runbook by the owner takes 60 minutes or less of hands-on time, and teardown leaves no billed resources behind.
+- **SM-2:** TextAuditAI-shaped requests finish in 60 s or less in at least 95% of 50 runs on the deployed, warm service. At least 80% of the edits returned pass the app's own edit-validation rules (exact quote, unique and non-overlapping). This is measured by reimplementing those rules from the documented contract, not by running the app.
+- **SM-3:** In the local priority load test (NFR-2), P0 ordering is correct in 100% of trials, no P1 request ever starts ahead of a queued P0 request, and no request is lost.
+- **SM-4:** Actual spend in the first full month of use is at or below the approved hard cap, and idle cost is at or below the target in NFR-7.
+- **SM-5:** The admin can onboard an invited user (create key, set quota, hand over docs) in 10 minutes or less without a redeploy, and can revoke them in 1 minute or less.
+- **SM-6:** A first deploy from the runbook by the admin takes 60 minutes or less of hands-on time, and teardown leaves no billed resources behind.
+- **SM-7:** In a retention test, no P1 prompt or completion text is found in any log or store, and P0 content and all metadata older than the configured period are gone.
 
 ## 11. Roadmap
 
 ### M1 - LLM serving (in scope for this PRD)
 
-Everything in sections 4 and 7: authenticated chat-style generation with schema-constrained JSON, priority queue, per-key tiers and quotas, global cost guard, usage reporting, mock engine, packaging and runbook for one host, and docs. Built only after this PRD is approved (Gate 1) and the design is approved (Gate 2).
+Everything in sections 4 and 7: OpenAI-compatible chat-completions serving of one open-weight model with schema-constrained JSON, a two-tier priority queue (admin first, invited users on spare capacity), hand-issued keys with quotas, per-tier retention, a global cost guard, idle shutdown, usage reporting, a mock engine, packaging and a runbook for one host, and docs. Built only after this PRD is approved (Gate 1) and the design is approved (Gate 2).
 
 ### M2+ - Agentic application support (direction, not requirements)
 
@@ -222,88 +241,44 @@ This list is direction only. None of it is built until the human approves an M2 
 - **First target:** an agentic, multi-turn version of TextAuditAI. For example, iterating on a rewrite across turns while keeping the user's accepted and rejected edits as memory, and optionally checking facts or style references through tools.
 - **Also unblocked by M2:** DebatingAgents' web-search persona builder.
 
+**Later, not tied to M2:** a third tier for open-link users (below P1), streaming if deferred from M1, and a second model if SM-1 or SM-2 shows a gap.
+
 **What M1 must avoid blocking:**
 
-1. The API shape must be able to carry tool definitions, tool calls and tool results, and session IDs, without a breaking change (FR-29).
+1. The API shape must be able to carry tool definitions, tool calls and tool results, and session IDs, without a breaking change (FR-33).
 2. The priority queue and scheduler must accept work from an in-process caller (a future agent runtime) as well as from HTTP. An agent loop's many model calls must be able to share one tier, one budget and one usage record.
 3. Usage and budget accounting must be able to attribute many model calls to one session or loop.
 4. The chosen model and engine should support tool-call-style output and long contexts (at least 16k tokens), even though M1 does not use tool calls.
 5. Nothing in M1 should assume requests are stateless forever. For example, the storage for usage data should not rule out adding session state later.
+6. Tiers are configuration, not code, so a lower open-link tier can be added later without changing the API (FR-19).
 
 ## 12. Assumptions
 
-- **A-1:** The owner is also the operator and the only person who issues keys.
-- **A-2:** There are few outside users (proposed at most 10) and they are trusted to some degree, not anonymous members of the public.
+- **A-1:** The owner is the admin and the operator, and the only person who issues keys.
+- **A-2:** Invited users are at most 10 people the admin knows personally at launch, growing to 100 at most. They are trusted to some degree, not anonymous members of the public.
 - **A-3:** The workloads are English text. Prompts are a few thousand tokens at most, and outputs are about 1,500 tokens at most.
-- **A-4:** One GPU host (or one CPU host if the chosen model is small enough) in one region is enough for the expected load.
-- **A-5:** The hosting provider, inference engine, model(s) and language and stack are chosen by the human at Gate 2 from architect ADRs. This PRD constrains them only through the requirements above.
+- **A-4:** One host (GPU, or CPU if the chosen model is small enough) in one region, running one general model, is enough for the expected load.
+- **A-5:** The hosting provider, inference engine, the specific model, the language and stack, the cost cap values and behavior-at-cap, and the idle N default are chosen by the human at Gate 2 from architect ADRs. This PRD constrains them only through the requirements above.
 - **A-6:** An open-weight model that fits the budget can produce TextAuditAI-quality edits. SM-2 tests this. If it fails, model choice or budget will be revisited.
 - **A-7:** Moving any reference app to this service happens outside this project.
+- **A-8:** Cold starts of several minutes after idle shutdown are acceptable to the admin.
 
 ## 13. Open Questions
 
-Each question can be answered in one line, for example "OQ-1: B".
+No product-level questions are open. OQ-1 to OQ-10 were answered by the human at Gate 1 round 1 and are closed:
 
-- **OQ-1: Who are the outside users?**
-  - A) Only people the owner knows personally (friends and collaborators), at most 10, with keys issued by hand.
-  - B) A small invited group (up to about 50) that may include people the owner does not know personally.
-  - C) The public, with open signup.
-  - **Recommendation: A.** It keeps abuse risk, support and quotas simple. C is out of scope (no signup in M1).
+- **OQ-1 (closed):** Up to 10 known people, keys issued by hand; can grow to 50, or 100 at most, through configuration only; no public signup. -> FR-12, NFR-11, section 9.
+- **OQ-2 (closed):** Two tiers by key: P0 admin (owner, all reference apps), P1 invited users. Room for a later open-link tier, out of scope for M1. -> FR-10, FR-19, section 9.
+- **OQ-3 (closed):** Aging allowed within P1 only; nothing ever promoted to P0 or ahead of admin requests. -> FR-13, FR-14.
+- **OQ-4 (closed):** Invited-key defaults 10 requests/min and 100k tokens/day; every limit configurable. -> FR-21.
+- **OQ-5 (closed):** Admin always first; invited users on spare capacity, otherwise delayed within the queue-wait limit or rejected with retry-after; team proposes thresholds. Dollar cap, warn threshold and behavior-at-cap proposed by the architect in the hosting and cost ADR for Gate 2. -> FR-14, FR-15, FR-22, section 9.
+- **OQ-6 (closed):** OpenAI-compatible chat-completions. -> FR-1 to FR-8.
+- **OQ-7 (closed):** Streaming if the chosen engine provides it cheaply, otherwise deferred. -> FR-5.
+- **OQ-8 (closed):** Per-tier retention in configuration: P0 content 30 days, P1 content never, metadata 30 days for all. -> FR-24, FR-25, SM-7.
+- **OQ-9 (closed):** One general model. -> FR-6, section 4.
+- **OQ-10 (closed):** Idle shutdown after N configurable minutes, cold starts accepted; always-on acceptable if cheap on the chosen platform. -> FR-27, NFR-6, NFR-7.
 
-- **OQ-2: How is a request's priority assigned?**
-  - A) Fixed per key. The key's tier is always used.
-  - B) Per key with a ceiling. The key has a default and a maximum, and a request may ask for any tier at or below the maximum.
-  - C) Fully per request. The caller picks any tier, and only the quota limits use.
-  - **Recommendation: B.** It lets the owner send bulk work at P2 without competing with themselves, and outsiders cannot move themselves up.
-
-- **OQ-3: How are lower tiers protected from starvation?**
-  - A) Strict priority, no protection. P2 may wait until it times out.
-  - B) Aging. A queued request moves up one tier after waiting longer than a configurable time (for example 60 s for P2 to P1), but never into P0.
-  - C) Reserved share. At least 1 in N dispatches goes to the oldest lower-tier request.
-  - **Recommendation: B.** It is easy to explain and test, and it keeps P0 strict.
-
-- **OQ-4: What are the default usage limits for outside users?**
-  - A) 10 requests per minute and 100k tokens per day per key.
-  - B) 30 requests per minute and 500k tokens per day per key.
-  - C) No quotas, only the global budget.
-  - **Recommendation: A.** Start conservative, because the operator can raise limits per key without a redeploy.
-
-- **OQ-5: What is the monthly budget, and what happens at the cap?**
-  - A) $50 per month hard cap (warn at 80%). At the cap, refuse non-owner keys and keep serving the owner up to 110%, then refuse everyone.
-  - B) $150 per month hard cap (warn at 80%), with the same behavior as A.
-  - C) Same as A or B, but at the cap stop serving everyone at once.
-  - **Recommendation: A, with the dollar figure set by you.** The behavior matters more than the number. A GPU host that is always on usually costs more than $50 per month, so this choice is tied to OQ-10.
-
-- **OQ-6: Which API shape should the service follow?**
-  - A) The widely used "OpenAI-compatible" chat-completions shape, which most open-weight engines and client libraries already speak.
-  - B) An Anthropic-Messages-compatible shape, which matches how the reference apps call models today.
-  - C) A custom minimal API.
-  - **Recommendation: A.** It is the de facto standard for open-weight serving, needs the fewest extra parts and works with stock clients (including the tutor's framework). It is an interface standard, not a closed backend.
-
-- **OQ-7: Is streaming in M1?**
-  - A) Yes, optional per request.
-  - B) No, deferred to a later milestone.
-  - **Recommendation: A**, if the chosen engine provides it at little cost. Otherwise B. No reference app strictly needs it today, but outside users and interactive chat expect it.
-
-- **OQ-8: What is the data and logging policy for prompts and completions?**
-  - A) Never store content. Metadata only, kept 30 days.
-  - B) Metadata 30 days. Content stored only for owner keys, for debugging, kept 7 days.
-  - C) Store all content for 30 days.
-  - **Recommendation: A.** It is the simplest privacy promise to outside users and the smallest data to protect.
-
-- **OQ-9: How many models are served at once in M1?**
-  - A) One general model.
-  - B) One general model plus one small fast model for short JSON tasks such as moderator decisions, both loaded together.
-  - C) Several models swapped on demand.
-  - **Recommendation: A.** It is the leanest and fits one host. Revisit if SM-1 or SM-2 shows a gap.
-
-- **OQ-10: What should the service do when idle?**
-  - A) Always on. No cold start, highest idle cost.
-  - B) Scale the GPU host to zero after N minutes idle. Cold start of several minutes is acceptable, and the warming error tells callers to retry.
-  - C) Always on only during set active hours, and off outside them.
-  - **Recommendation: B**, if the chosen provider supports it simply. Otherwise C. The owner's use is bursty and low volume.
-
-Decisions that come to you at Gate 2 through architect ADRs, not here: hosting provider, inference engine, specific model(s) and language and stack.
+Hand-offs to the architect for Gate 2 (decided by the human there, not in this PRD): hosting provider, inference engine (and so whether streaming is in M1), the specific model, language and stack, monthly cap, warn threshold and behavior-at-cap with cost estimates per hosting option, idle N default and expected cold-start time, how the service wakes on request after idle shutdown, and final queue thresholds (FR-15 proposed defaults).
 
 ## 14. Review Log
 
@@ -317,4 +292,5 @@ Decisions that come to you at Gate 2 through architect ADRs, not here: hosting p
 
 ## 16. Changelog
 
+- **v2 - 2026-11-20 -** Folds in the human's Gate 1 round 1 answers (v1 not approved) and closes OQ-1 to OQ-10. Changes: invited users capped at 10 by configuration, raisable to 100 (FR-12, NFR-11). Tiers reduced to two, fixed by key: P0 admin and P1 invited; P2 batch and per-request tier choice removed; reserved room for a later open-link tier (FR-10, FR-19). Starvation rule: aging and fairness within P1 only, nothing ahead of P0 (FR-13, FR-14). Invited-key quota defaults set (FR-21). P1 served on spare capacity, otherwise delayed or rejected with retry-after, with proposed queue thresholds (FR-15). Budget values and behavior-at-cap handed to the architect's hosting and cost ADR (FR-22, section 9). API fixed to OpenAI-compatible chat-completions (FR-1 to FR-8). Streaming conditional on the engine (FR-5). Per-tier retention added (FR-24, FR-25, SM-7). One general model. Idle shutdown with cold starts added (FR-27, NFR-6). EnglishUnseenTutorAgent moved to P0 since all reference apps use admin keys. Requirements renumbered (FR-1 to FR-33, NFR-1 to NFR-13). No review round on v2 before the gate, per the human's instruction.
 - **v1 - 2026-11-20 -** First draft. Defines the M1 scope (authenticated serving of open-weight models, priority queue, quotas, cost guard, mock engine, runbook and docs) and the M2+ direction. Workloads are summarized from the three reference use cases. Product-level open questions OQ-1 to OQ-10 are proposed.
