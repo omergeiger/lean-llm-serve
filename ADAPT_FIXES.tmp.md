@@ -63,7 +63,7 @@ D7. Local tests must run on this Mac without a GPU (mock engine or a tiny model)
 **1c. Add a large-file check to `quality-gate`.** Add item 11 to the protocol in `skills/quality-gate/SKILL.md`, and change the verdict line to "items 1-11":
 
 ```
-11. **No large files:** `find projects/lean-llm-serve auto-outputs/lean-llm-serve/docs -type f -size +5M -not -path '*/.venv/*' -not -path '*/node_modules/*'` returns nothing. No model weights are in the repo.
+11. **No large files:** `find projects/lean-llm-serve auto-outputs/lean-llm-serve/docs -type f -size +5M -not -path '*/.venv/*' -not -path '*/venv/*' -not -path '*/node_modules/*'` returns nothing. No model weights are in the repo.
 ```
 
 ---
@@ -75,7 +75,7 @@ D7. Local tests must run on this Mac without a GPU (mock engine or a tiny model)
 **2a. Add D10 to `## Standing Directives` in `human_directives.md`**, right after D9:
 
 ```
-D10. No system-wide changes on this Mac without my approval. Not allowed unless I approve it in `## Answers`: `brew install/upgrade/uninstall`, global package installs (`npm -g`, `pipx`, `uv tool install`, `pip` outside a project virtual environment), `curl | sh`-style installers, starting or registering background services or daemons, and editing shell profiles or global config (for example `git config --global`, anything under `~/.claude`). Allowed without approval: project-local environments inside `projects/lean-llm-serve/` (venv, node_modules), building and running Docker images and containers when Docker is already running, and model downloads within D7. If work needs a missing tool or a stopped service (for example the Docker daemon), raise it as an Open Question naming the exact command for me to run, and work on something else.
+D10. No system-wide changes on this Mac without my approval. Not allowed unless I approve it in `## Answers`: `brew install/upgrade/uninstall`, global package installs (`npm -g`, `pipx`, `uv tool install`, `pip` outside a project virtual environment), `curl | sh`-style installers, starting or registering background services or daemons, and editing shell profiles or global config (for example `git config --global`, anything under `~/.claude`). Allowed without approval: project-local environments inside `projects/lean-llm-serve/` (venv, node_modules), building and running Docker images and containers when Docker is already running, model downloads within D7, and running the project's own processes for tests and smoke checks (stopped before the cycle ends). System services are not allowed without approval (for example `brew services`, `launchctl`, a persistent `ollama serve`). If work needs a missing tool or a stopped service (for example the Docker daemon), raise it as an Open Question naming the exact command for me to run, and work on something else.
 ```
 
 **2b. Mirror it in `PROMPT.md`.**
@@ -107,17 +107,17 @@ In `backend-engineer.md`, this replaces the existing bullet "Use a project-local
 3. **Secret scan clean.** Run both, from the repo root:
    ```
    grep -rniEI '(api[_-]?key|secret|token|passw(or)?d|BEGIN [A-Z ]*PRIVATE KEY)\s*[:=]' --exclude-dir={.git,node_modules,.venv,venv} projects/lean-llm-serve auto-outputs/lean-llm-serve/docs
-   grep -rnEI '(sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})' --exclude-dir={.git,node_modules,.venv,venv} projects/lean-llm-serve auto-outputs/lean-llm-serve/docs
+   grep -rnEI '(sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})' --exclude-dir={.git,node_modules,.venv,venv} projects/lean-llm-serve auto-outputs/lean-llm-serve/docs
    ```
    The first is case-insensitive and noisy. Review every hit: only variable names, placeholders and `.env.example` keys with empty values are allowed. The second must return nothing. No `.env` file (other than `.env.example`) is in the tree.
 ````
 
 Also update the line "Run every item from `projects/lean-llm-serve/`" so it says item 3 runs from the repo root.
 
-**3b. Add an every-cycle check for the orchestrator in `PROMPT.md`.** Insert this as the last paragraph of section `### 4. Synthesize`:
+**3b. Add an every-cycle check for the orchestrator in `PROMPT.md`.** Insert this as the last paragraph of section `### 4. Synthesize` (it applies after this cycle's by-product docs are written):
 
 ```
-Before updating consensus, run the token-shape scan (the second command in `loop-plugin:quality-gate` item 3) over `projects/lean-llm-serve` and `auto-outputs/lean-llm-serve/docs`. If it finds anything, replace the value with `<redacted>` and note the redaction in `## What We Did This Cycle`. Never copy credential values from any file, including the reference repos, into a deliverable, a by-product doc or consensus.
+After writing this cycle's by-product docs and before updating consensus, run the token-shape scan (the second command in `loop-plugin:quality-gate` item 3) over `projects/lean-llm-serve`, `auto-outputs/lean-llm-serve/docs` and `steering/lean-llm-serve/consensus.md`, and scan your new consensus text the same way before saving it. If it finds anything, replace the value with `<redacted>` and note the redaction in `## What We Did This Cycle`. Never copy credential values from any file, including the reference repos, into a deliverable, a by-product doc or consensus.
 ```
 
 ---
@@ -164,6 +164,15 @@ The PM and architect write the PRD and ADRs that the human approves at the gates
 - `src/resources/loop-plugin/agents/architect.md`
 
 Leave the other 5 agents on `inherit` and `config.yaml` `model` unchanged.
+
+---
+
+## Refinements added by the implementing session (approved by the human)
+
+- **R1 (Fix 3a):** the token-shape pattern `sk-[A-Za-z0-9]{20,}` missed OpenAI project keys (`sk-proj-...`, tested). Widened to `sk-[A-Za-z0-9_-]{20,}`.
+- **R2 (Fix 3b):** the every-cycle scan runs after the by-product docs are written, and also covers `steering/lean-llm-serve/consensus.md` (agent-written, pushed by git_sync).
+- **R3 (Fix 2a):** D10 says explicitly that running the project's own processes for tests and smoke checks is allowed, and that system services are not. This avoids a conflict with quality-gate item 4.
+- **R4 (Fix 1c):** the large-file `find` also skips `venv/`, matching the new `.gitignore`.
 
 ---
 
