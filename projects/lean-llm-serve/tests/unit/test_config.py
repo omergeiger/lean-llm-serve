@@ -105,3 +105,47 @@ def test_env_example_lists_every_config_key_with_no_values():
     text = (Path(__file__).parents[2] / ".env.example").read_text()
     for key in CONFIG_KEYS:
         assert re.search(rf"^{key}=$", text, re.M), f"{key} missing or has a value in .env.example"
+
+
+# ---- step 2 additions ----------------------------------------------------------------------
+
+
+def _prod_env(**extra):
+    """Production-shaped env: no LLS_TEST_MODE, no mocks."""
+    return {"DEPLOYMENT_ID": "prod-1", "ENGINE_HOST": "static", "ENGINE_URL": "https://x.invalid", **extra}
+
+
+def test_tls_off_refused_outside_test_mode_on_a_public_listener():
+    with pytest.raises(ConfigError, match="TLS_MODE=off"):
+        load_settings(_prod_env(TLS_MODE="off", LISTEN_HOST="0.0.0.0"))
+    with pytest.raises(ConfigError, match="TLS_MODE=off"):  # default LISTEN_HOST is loopback, so name a public one
+        load_settings(_prod_env(TLS_MODE="off", LISTEN_HOST="203.0.113.7"))
+
+
+def test_tls_off_allowed_in_test_mode_or_on_loopback():
+    assert load_settings(_prod_env(TLS_MODE="off")).tls_mode == "off"  # default listener is 127.0.0.1
+    assert load_settings(_prod_env(TLS_MODE="off", LISTEN_HOST="::1")).tls_mode == "off"
+    assert make_settings(TLS_MODE="off", LISTEN_HOST="0.0.0.0", AUTH_MODE="keys").tls_mode == "off"  # LLS_TEST_MODE=1
+
+
+def test_test_auth_refused_on_non_loopback_listener():
+    with pytest.raises(ConfigError, match="AUTH_MODE=test"):
+        make_settings(AUTH_MODE="test", LISTEN_HOST="0.0.0.0")
+    assert make_settings(AUTH_MODE="test", LISTEN_HOST="127.0.0.1").auth_mode == "test"
+
+
+def test_tls_on_modes_unaffected_by_the_guard():
+    assert load_settings(_prod_env(TLS_MODE="selfsigned", LISTEN_HOST="0.0.0.0")).tls_mode == "selfsigned"
+
+
+def test_max_invited_keys_default_and_bounds():
+    assert make_settings().max_invited_keys == 10
+    assert make_settings(MAX_INVITED_KEYS="100").max_invited_keys == 100
+    for bad in ("0", "101", "ten"):
+        with pytest.raises(ConfigError, match="MAX_INVITED_KEYS"):
+            make_settings(MAX_INVITED_KEYS=bad)
+
+
+def test_token_limits_must_fit_the_context():
+    with pytest.raises(ConfigError, match="P1_MAX_INPUT_TOKENS"):
+        make_settings(P1_MAX_INPUT_TOKENS="8000")

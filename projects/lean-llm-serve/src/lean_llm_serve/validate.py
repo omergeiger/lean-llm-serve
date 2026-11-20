@@ -10,6 +10,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from jsonschema.exceptions import SchemaError
+from jsonschema.validators import validator_for
+
 from .auth import Tier
 from .engine.base import ChatRequest
 from .errors import ApiError
@@ -43,6 +46,28 @@ def _opt_number(body: dict, name: str, lo: float, hi: float) -> float | None:
     return float(v)
 
 
+def _parse_response_format(rf: Any) -> dict[str, Any] | None:
+    """Return the JSON schema for `json_schema`, None for text; refuse anything else (FR-3)."""
+    if rf is None:
+        return None
+    if not isinstance(rf, dict):
+        raise _bad("response_format must be an object", "response_format")
+    kind = rf.get("type")
+    if kind == "text":
+        return None
+    if kind != "json_schema":
+        raise ApiError("unsupported_feature", "response_format type must be text or json_schema", param="response_format")
+    spec = rf.get("json_schema")
+    schema = spec.get("schema") if isinstance(spec, dict) else None
+    if not isinstance(schema, dict):
+        raise _bad("response_format.json_schema.schema must be an object", "response_format")
+    try:
+        validator_for(schema).check_schema(schema)
+    except SchemaError:
+        raise _bad("response_format.json_schema.schema is not a valid JSON Schema", "response_format") from None
+    return schema
+
+
 def parse_chat_request(body: Any, *, model_name: str, tier: Tier, output_caps: dict[Tier, int]) -> ParsedChat:
     if not isinstance(body, dict):
         raise _bad("request body must be a JSON object")
@@ -73,10 +98,7 @@ def parse_chat_request(body: Any, *, model_name: str, tier: Tier, output_caps: d
             raise _bad("content must be a string", f"messages[{i}].content")
         clean.append({"role": role, "content": content})
 
-    rf = body.get("response_format")
-    if rf is not None and not (isinstance(rf, dict) and rf.get("type") == "text"):
-        # Structured output arrives in step 3; refuse rather than ignore silently.
-        raise ApiError("unsupported_feature", "response_format is not supported yet", param="response_format")
+    json_schema = _parse_response_format(body.get("response_format"))
 
     n = body.get("n")
     if n is not None and n != 1:
@@ -108,6 +130,9 @@ def parse_chat_request(body: Any, *, model_name: str, tier: Tier, output_caps: d
     if not isinstance(opts, dict):
         raise _bad("stream_options must be an object", "stream_options")
     include_usage = bool(opts.get("include_usage", False))
+    if stream and json_schema is not None:
+        # FR-3: a success must never carry invalid JSON, and a stream cannot be taken back (R-A-3).
+        raise ApiError("unsupported_feature", "stream is not supported with response_format json_schema", param="stream")
 
     session_id = body.get("session_id", body.get("user"))
     if session_id is not None and not (isinstance(session_id, str) and _ID_RE.fullmatch(session_id)):
@@ -121,5 +146,6 @@ def parse_chat_request(body: Any, *, model_name: str, tier: Tier, output_caps: d
         top_p=_opt_number(body, "top_p", 0, 1),
         stop=stop,
         seed=seed,
+        json_schema=json_schema,
     )
     return ParsedChat(req, stream, include_usage, session_id)

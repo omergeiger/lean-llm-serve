@@ -6,6 +6,7 @@ content, so nothing a caller sent is echoed or logged. Token count = whitespace 
 
 from __future__ import annotations
 
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -26,6 +27,7 @@ class MockEngine:
         first_token_delay_s: float = 0.0,
         fail: str | None = None,
         fail_after_tokens: int = 0,
+        reply: str | None = None,
     ) -> None:
         self.clock = clock or RealClock()
         self.tokens_per_s = tokens_per_s
@@ -33,6 +35,7 @@ class MockEngine:
         # Failure injection: `fail` is raised after `fail_after_tokens` tokens were produced.
         self.fail = fail
         self.fail_after_tokens = fail_after_tokens
+        self.reply = reply  # fixed output (one token per whitespace-separated word), e.g. JSON for schema tests
         self.calls = 0
 
     # -- helpers -----------------------------------------------------------------------
@@ -45,8 +48,12 @@ class MockEngine:
         return 0
 
     def _planned_words(self, req: ChatRequest) -> tuple[list[str], str]:
-        n = 5 + self._last_user_len(req.messages) % 20
-        words = [_WORDS[i % len(_WORDS)] for i in range(n)]
+        if self.reply is not None:
+            words = re.findall(r"\s*\S+", self.reply)
+        else:
+            n = 5 + self._last_user_len(req.messages) % 20
+            words = [_WORDS[i % len(_WORDS)] for i in range(n)]
+        n = len(words)
         if n > req.max_tokens:
             return words[: req.max_tokens], "length"
         return words, "stop"
@@ -85,7 +92,7 @@ class MockEngine:
                 self._raise_failure()
             if i > 0:
                 await self._pause(per_token, deadline)
-            yield Delta(text=word if i == 0 else " " + word)
+            yield Delta(text=word if i == 0 or self.reply is not None else " " + word)
         if self.fail and self.fail_after_tokens >= len(words):
             self._raise_failure()
         yield Delta(finish_reason=finish, usage=Usage(prompt_tokens, len(words)))

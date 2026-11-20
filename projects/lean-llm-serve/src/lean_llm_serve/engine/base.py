@@ -20,6 +20,7 @@ class ChatRequest:
     top_p: float | None = None
     stop: list[str] | None = None
     seed: int | None = None
+    json_schema: dict[str, Any] | None = None  # structured output; the adapter may constrain decoding with it
 
 
 @dataclass(frozen=True)

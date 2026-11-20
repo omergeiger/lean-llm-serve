@@ -1,0 +1,79 @@
+"""SQLite store: one file, WAL, secure_delete, 0600, forward-only migrations by user_version.
+
+The gateway process and the `lls` CLI open the same file; WAL plus a busy timeout lets
+them coexist. Migrations are inline SQL (no packaged data files, nothing to forget to ship).
+Add a migration by appending to MIGRATIONS; never edit an earlier one.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+MIGRATIONS: tuple[str, ...] = (
+    # 1: keys (ADR-0003), per-day usage counters (FR-21), operator audit log (design 4)
+    """
+    CREATE TABLE keys (
+        id             TEXT PRIMARY KEY,
+        name           TEXT NOT NULL UNIQUE,
+        tier           TEXT NOT NULL CHECK (tier IN ('P0', 'P1')),
+        key_hash       TEXT NOT NULL UNIQUE,
+        prefix         TEXT NOT NULL,
+        req_per_min    INTEGER,
+        tokens_per_day INTEGER,
+        created_at     INTEGER NOT NULL,
+        revoked_at     INTEGER
+    );
+    CREATE TABLE usage_daily (
+        key_id   TEXT NOT NULL,
+        day      TEXT NOT NULL,
+        requests INTEGER NOT NULL DEFAULT 0,
+        tokens   INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (key_id, day)
+    );
+    CREATE TABLE audit (
+        id     INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts     INTEGER NOT NULL,
+        actor  TEXT NOT NULL,
+        action TEXT NOT NULL,
+        detail TEXT NOT NULL
+    );
+    """,
+)
+
+
+class Store:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+
+    @classmethod
+    def open(cls, path: str | os.PathLike[str]) -> Store:
+        """Open (creating if needed) the database. Use ':memory:' for tests."""
+        target = str(path)
+        if target != ":memory:":
+            p = Path(target)
+            p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not p.exists():
+                os.close(os.open(p, os.O_CREAT | os.O_WRONLY, 0o600))
+            else:
+                p.chmod(0o600)
+        conn = sqlite3.connect(target, isolation_level=None, check_same_thread=False, timeout=5.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA secure_delete = ON")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        if target != ":memory:":
+            conn.execute("PRAGMA journal_mode = WAL")
+        store = cls(conn)
+        store._migrate()
+        return store
+
+    def _migrate(self) -> None:
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            raise RuntimeError(f"database schema {version} is newer than this program ({len(MIGRATIONS)})")
+        for i in range(version, len(MIGRATIONS)):
+            self.conn.executescript("BEGIN;" + MIGRATIONS[i] + f"PRAGMA user_version = {i + 1};COMMIT;")
+
+    def close(self) -> None:
+        self.conn.close()

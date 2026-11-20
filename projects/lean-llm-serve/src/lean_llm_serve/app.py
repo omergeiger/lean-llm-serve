@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -13,12 +14,16 @@ from starlette.routing import Route
 from .api.chat import chat_completions
 from .api.health import healthz
 from .api.models import list_models
+from .auth import KeyStore
 from .clock import Clock, RealClock
 from .config import ConfigError, Settings
 from .engine.base import Engine
 from .engine.mock import MockEngine
 from .errors import ApiError
+from .guard import FailedAuthThrottle
+from .limits import Limits
 from .scheduler import Scheduler, SchedulerConfig
+from .store import Store
 
 log = logging.getLogger("lean_llm_serve")
 
@@ -45,10 +50,23 @@ async def _on_unexpected(request: Request, exc: Exception) -> JSONResponse:
     return _error_response(ApiError("internal_error", "internal error"))
 
 
-def create_app(settings: Settings, *, engine: Engine | None = None, clock: Clock | None = None) -> Starlette:
-    if settings.auth_mode != "test":
-        raise ConfigError(["AUTH_MODE=keys is not implemented yet (build step 2); use AUTH_MODE=test with LLS_TEST_MODE=1"])
+def database_path(settings: Settings) -> str:
+    return os.path.join(os.path.expanduser(settings.data_dir), "lls.db")
+
+
+def create_app(
+    settings: Settings,
+    *,
+    engine: Engine | None = None,
+    clock: Clock | None = None,
+    store: Store | None = None,
+) -> Starlette:
+    if settings.auth_mode == "test" and not settings.test_mode:  # config already refuses; belt and braces
+        raise ConfigError(["AUTH_MODE=test is only allowed when LLS_TEST_MODE=1"])
     clock = clock or RealClock()
+    if store is None:
+        # The test resolver has no keys, so its quota counters live in memory; real deployments use the file.
+        store = Store.open(":memory:" if settings.auth_mode == "test" else database_path(settings))
     if engine is None:
         if settings.engine_host != "mock":
             raise ConfigError([f"ENGINE_HOST={settings.engine_host} is not implemented yet (build steps 4-6)"])
@@ -72,5 +90,9 @@ def create_app(settings: Settings, *, engine: Engine | None = None, clock: Clock
     app.state.settings = settings
     app.state.clock = clock
     app.state.engine = engine
+    app.state.store = store
+    app.state.keys = KeyStore(store, clock, max_invited=settings.max_invited_keys)
+    app.state.throttle = FailedAuthThrottle(clock)
+    app.state.limits = Limits(settings, store, clock)
     app.state.scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock)
     return app

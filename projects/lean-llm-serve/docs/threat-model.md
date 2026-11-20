@@ -115,3 +115,12 @@ Attacker types: anonymous internet scanner; invited user (P1) acting greedily or
 - Secret scan in the quality gate over code, tests, config and docs, including the provider key file name pattern and the `lls_` key format.
 - Deploy review (infra, before release): published ports, firewall, TLS file permissions, provider key as a 0400 file secret, no key in image layers or env dumps, Restricted key scope check, Oracle and RunPod runbook items (prepaid credit exactly $20, auto-pay off, low-balance email).
 - First deploy (human-run): confirm `/health` and `/v1/models` are the only open routes on the engine, record RunPod's data and logging policy in section T26, check Oracle instance metrics after week one.
+
+## 7. Step 2 code review (cycle 10)
+
+Reviewed auth.py, guard.py, limits.py, store/db.py, cli.py, deps.py, api/chat.py, config.py, __main__.py. Verified: keys are `lls_` + 256 random bits stored as SHA-256 plus an 8-char prefix (24 random bits shown); lookup is by hash (no secret-dependent comparison, so no `compare_digest` needed); revoke reaches other processes within the 30 s cache TTL (FR-11 limit 60 s); no key, header or body is logged or echoed; DB file 0600, audit rows hold ids and names only; `AUTH_MODE=test` needs `LLS_TEST_MODE=1` and now also a loopback listener; `TLS_MODE != off` is refused at startup until step 10.
+
+Fixed in cycle 10: (1) a non-streaming caller that hung up after a slot was granted was charged only its prompt, so repeated "send, wait, hang up at 99%" got unmetered generation: now charged the full reservation once admitted; (2) an SSE response dropped before its generator started leaked the slot and the quota reservation: now settled by the response wrapper; (3) blocked-IP table was unbounded; (4) deeply nested JSON inside the body cap gave a 500; (5) `lls keys revoke <name>` could hit another key whose id equals that name.
+
+Open: the per-IP throttle is per source address, so an IPv6 /64 rotates around it (key guessing is still infeasible; the cost is log and CPU noise). `engine.tokenize` runs before the request-rate check, so an authenticated key over its rate limit still costs a tokenize call (must not wake the GPU in step 4). A user-supplied JSON Schema `pattern` is run by Python `re` on model output (ReDoS on the event loop): consider refusing `pattern` and `patternProperties` or running validation under a time limit in step 3 hardening. The 0.0.0.0 listener combined with `LLS_TEST_MODE=1` and `AUTH_MODE=keys` is allowed for tests only.
+

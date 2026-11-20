@@ -10,6 +10,9 @@ requires-python = ">=3.12,<3.13"
 # Runtime dependencies are exact-pinned in requirements.txt (ADR-0005, AD-2).
 dependencies = ["starlette", "uvicorn", "httpx", "jsonschema"]
 
+[project.scripts]
+lls = "lean_llm_serve.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

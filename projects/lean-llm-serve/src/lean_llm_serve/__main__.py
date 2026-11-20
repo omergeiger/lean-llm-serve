@@ -1,4 +1,8 @@
-"""`python -m lean_llm_serve`: validate config, then run uvicorn with the guard settings (S1)."""
+"""`python -m lean_llm_serve`: validate config, then run uvicorn with the guard settings (S1).
+
+Local run (see .env.example): `.venv/bin/python -m lean_llm_serve` after
+`.venv/bin/python -m pip install -e . --no-deps`.
+"""
 
 from __future__ import annotations
 
@@ -18,6 +22,11 @@ def main() -> int:
         app = create_app(settings)
     except ConfigError as exc:
         print(exc, file=sys.stderr)
+        return 2
+    if settings.tls_mode != "off":
+        # TLS serving lands in build step 10. Until then refuse rather than carry keys in plaintext.
+        print("TLS_MODE=" + settings.tls_mode + " is not implemented yet (build step 10); "
+              "use TLS_MODE=off with a loopback LISTEN_HOST", file=sys.stderr)
         return 2
     logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(levelname)s %(message)s")
     for w in settings.warnings:

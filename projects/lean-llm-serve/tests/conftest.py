@@ -79,3 +79,18 @@ class SyncClient:
 @pytest.fixture
 def client(settings, engine):
     return SyncClient(create_app(settings, engine=engine))
+
+
+def keys_app(clock=None, engine=None, **env):
+    """App in real key mode (AUTH_MODE=keys) with an in-memory store. Returns (app, KeyStore, clock)."""
+    from lean_llm_serve.store import Store
+
+    clock = clock or FakeClock()
+    app = create_app(
+        make_settings(AUTH_MODE="keys", **env), engine=engine or MockEngine(), clock=clock, store=Store.open(":memory:")
+    )
+    return app, app.state.keys, clock
+
+
+def bearer(secret: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {secret}"}

@@ -171,8 +171,6 @@ def test_client_timeout_header_may_shorten_but_not_lengthen():
     assert r.status_code == 400 and r.json()["error"]["param"] == "x-lls-timeout-s"
 
 
-def test_production_modes_not_implemented_yet_fail_at_startup():
-    with pytest.raises(ConfigError, match="AUTH_MODE=keys"):
-        create_app(make_settings(AUTH_MODE="keys"))
+def test_unimplemented_engine_host_fails_at_startup():
     with pytest.raises(ConfigError, match="ENGINE_HOST=runpod"):
         create_app(make_settings(ENGINE_HOST="runpod"))

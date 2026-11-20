@@ -15,6 +15,7 @@ from typing import Any
 
 TEST_MODE_VAR = "LLS_TEST_MODE"
 KNOWN_LLS_VARS = frozenset({TEST_MODE_VAR})
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 DEPLOYMENT_ID_RE = re.compile(r"[a-z0-9-]{1,32}")  # S22: used in pod names and email headers
 
 
@@ -99,6 +100,7 @@ _SPEC: list[tuple[str, str | None, Parser]] = [
     ("LOG_LEVEL", "info", p_enum("debug", "info", "warning", "error")),
     # Auth
     ("AUTH_MODE", "keys", p_enum("keys", "test")),
+    ("MAX_INVITED_KEYS", "10", p_int(1, 100)),  # FR-12: active P1 keys, at most 100
     # Limits (FR-7, FR-21; enforced from step 3)
     ("P0_MAX_INPUT_TOKENS", "6144", p_int(1)),
     ("P0_MAX_OUTPUT_TOKENS", "2048", p_int(1)),
@@ -119,6 +121,7 @@ _SPEC: list[tuple[str, str | None, Parser]] = [
     ("WARMUP_RETRY_AFTER_S_DEFAULT", "180", p_int(1)),
     # Engine and model
     ("MODEL_NAME", "qwen3-30b-a3b-instruct-2507", p_str),
+    ("MODEL_CONTEXT_TOKENS", "8192", p_int(256)),  # per-slot context (ctx-size / parallel); shown by /v1/models (FR-6)
     ("MODEL_HF_REPO", "", p_str),
     ("MODEL_FILE", "", p_str),
     ("MODEL_SHA256", "", p_str),
@@ -220,6 +223,14 @@ def load_settings(env: Mapping[str, str]) -> Settings:
             if values.get(name) == test_value:
                 errors.append(f"{name}={test_value} is only allowed when {TEST_MODE_VAR}=1")
 
+    # Plaintext HTTP carries API keys: only for tests or a loopback-only listener.
+    if values.get("TLS_MODE") == "off" and not test_mode and values.get("LISTEN_HOST") not in LOOPBACK_HOSTS:
+        errors.append(f"TLS_MODE=off is only allowed when {TEST_MODE_VAR}=1 or LISTEN_HOST is a loopback address")
+
+    # The test resolver accepts `Bearer p0:<anything>`: never on a non-loopback listener.
+    if values.get("AUTH_MODE") == "test" and values.get("LISTEN_HOST") not in LOOPBACK_HOSTS:
+        errors.append("AUTH_MODE=test is only allowed with a loopback LISTEN_HOST")
+
     if not errors:
         _cross_check(values, errors, warnings)
     if errors:
@@ -228,6 +239,9 @@ def load_settings(env: Mapping[str, str]) -> Settings:
 
 
 def _cross_check(v: dict[str, Any], errors: list[str], warnings: list[str]) -> None:
+    for tier in ("P0", "P1"):
+        if v[f"{tier}_MAX_INPUT_TOKENS"] + v[f"{tier}_MAX_OUTPUT_TOKENS"] > v["MODEL_CONTEXT_TOKENS"]:
+            errors.append(f"{tier}_MAX_INPUT_TOKENS + {tier}_MAX_OUTPUT_TOKENS: must not exceed MODEL_CONTEXT_TOKENS")
     if v["P1_MAX_SLOTS"] >= v["ENGINE_SLOTS"]:
         errors.append("P1_MAX_SLOTS: must be below ENGINE_SLOTS so one slot stays reserved for P0")
     if not v["BUDGET_WARN_PCT"] < v["BUDGET_P1_CUTOFF_PCT"] < v["BUDGET_CAP_PCT"]:

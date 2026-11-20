@@ -13,9 +13,10 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
-from .. import deps
+from .. import deps, guard
 from ..engine.base import Usage
 from ..errors import ApiError
+from ..structured import validate_output
 from ..validate import parse_chat_request
 
 _DONE = b"data: [DONE]\n\n"
@@ -83,28 +84,38 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
     settings, clock = st.settings, st.clock
     started = clock.now()
 
+    guard.check_content_length(request, settings.max_body_bytes)  # cheap, before any auth work
     ident = deps.identity(request)
-    raw = await request.body()
-    if len(raw) > settings.max_body_bytes:
-        raise ApiError("request_too_large", "request body is too large")
+    raw = await guard.read_body(request, settings.max_body_bytes)
     try:
         body = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: a deeply nested body inside the size cap
         raise ApiError("invalid_request", "request body is not valid JSON") from None
     parsed = parse_chat_request(
         body,
         model_name=settings.model_name,
         tier=ident.tier,
-        output_caps={"P0": settings.p0_max_output_tokens, "P1": settings.p1_max_output_tokens},
+        output_caps=st.limits.max_output,
     )
+    # Admission (design 3 steps 4-6): token limits, request rate, then the daily-token reservation.
+    prompt_tokens = await st.engine.tokenize(parsed.request.messages)
+    st.limits.check_input(ident.tier, prompt_tokens)
+    st.limits.check_rate(ident)
+    res = st.limits.reserve(ident, prompt_tokens + parsed.request.max_tokens)
     deadline = started + _timeout_s(request, settings.request_timeout_s)
 
     cid, created, model = "chatcmpl-" + secrets.token_hex(12), int(time.time()), parsed.request.model
+    admitted = False  # True once a slot was granted: from then on the engine may have spent GPU time
 
     async def serve_json() -> JSONResponse:
+        nonlocal admitted
         lease = await st.scheduler.submit(parsed, ident, parsed.session_id)
+        admitted = True
         async with lease:
             comp = await st.engine.chat(parsed.request, deadline)
+        res.settle(comp.usage.total_tokens)
+        if parsed.request.json_schema is not None:
+            validate_output(comp.text, parsed.request.json_schema)  # FR-3: never a success with invalid JSON
         return JSONResponse(
             {
                 "id": cid,
@@ -125,7 +136,9 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
 
     async def open_stream() -> tuple[Any, Any, Any]:
         # Pull the first delta before answering so early failures are real HTTP errors.
+        nonlocal admitted
         lease = await st.scheduler.submit(parsed, ident, parsed.session_id)
+        admitted = True
         agen = st.engine.chat_stream(parsed.request, deadline)
         try:
             return lease, agen, await agen.__anext__()
@@ -140,7 +153,14 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
             return await _unless_disconnected(request, serve_json())
         lease, agen, first = await _unless_disconnected(request, open_stream())
     except _ClientGone:
+        # FR-16: the caller hung up. Before a slot was granted charge only the input. After, the engine may
+        # have generated up to the reservation and a non-streaming caller cannot be metered, so keep it all
+        # (otherwise hanging up just before the end would make unlimited generation free of quota).
+        res.settle(res.reserved if admitted else prompt_tokens)
         return Response(status_code=499)
+    except BaseException:
+        res.settle(0)  # rejected or failed before any output reached the caller
+        raise
 
     def chunk(delta: dict, finish: str | None = None) -> bytes:
         return _sse(
@@ -153,14 +173,45 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
             }
         )
 
+    class _StreamState:
+        streamed = 0  # text deltas sent (about one token each); used if the stream ends without usage
+        final: Usage | None = None
+        done = False
+
+    state = _StreamState()
+
+    async def finish() -> None:
+        """Free the slot and settle the quota reservation to what was produced. Idempotent.
+
+        Runs from frames() on normal end, error and disconnect, and from _Stream below for the case
+        where the response is dropped before frames() ever started (a generator that never ran does
+        not run its finally block), which would otherwise leak the slot and the reservation.
+        """
+        if state.done:
+            return
+        state.done = True
+        res.settle(state.final.total_tokens if state.final else prompt_tokens + state.streamed)
+        lease.release()
+        with contextlib.suppress(Exception):
+            await agen.aclose()
+
+    class _Stream(StreamingResponse):
+        async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+            try:
+                await super().__call__(scope, receive, send)
+            finally:
+                await finish()
+
     async def frames() -> AsyncIterator[bytes]:
         try:
             yield chunk({"role": "assistant", "content": ""})
             delta: Any = first
             while True:
                 if delta.text:
+                    state.streamed += 1
                     yield chunk({"content": delta.text})
                 if delta.finish_reason:
+                    state.final = delta.usage
                     yield chunk({}, delta.finish_reason)
                     if parsed.include_usage and delta.usage:
                         yield _sse(
@@ -182,12 +233,9 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
             yield _sse(exc.body())
             yield _DONE
         finally:
-            # Runs on normal end, error and client disconnect (task cancel): the slot is always freed.
-            lease.release()
-            with contextlib.suppress(Exception):
-                await agen.aclose()
+            await finish()
 
-    return StreamingResponse(
+    return _Stream(
         frames(),
         media_type="text/event-stream",
         headers={**_headers(ident, lease), "Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
