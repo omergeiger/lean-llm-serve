@@ -1,7 +1,7 @@
 > ⚠️ TEMPORARY - /adapt proposal for review only. Not authoritative; not committed.
 > This file is deleted automatically once you approve. Edit it or reply with fixes, then tell /adapt to proceed.
 
-# /adapt proposal - lean-llm-serve (rev 4: milestone roadmap)
+# /adapt proposal - lean-llm-serve (rev 5: anti-ping-pong rules)
 
 ## Project
 
@@ -66,6 +66,13 @@ Delegation rules:
 - Scope changes after Gate 1 go through the PM as a PRD revision, and the new version needs your approval again.
 - Engineers never build past an unapproved PRD or a Proposed ADR. If a cycle needs one, it raises an Open Question and works on something else.
 
+Anti-ping-pong rules (PM and architect, and any reviewer and author):
+- **AP1 - One owner, one reply.** The PM owns the PRD; the architect (and the security engineer) only advise. Each reviewer reviews a given PRD version once. The PM accepts or rejects each comment with a one-line reason in the PRD changelog, and a rejected comment is not raised again.
+- **AP2 - Cap of 2 review rounds.** A PRD gets at most 2 reviewer rounds before Gate 1. After the second round, every unresolved disagreement becomes an Open Question that states both positions (PM's and the reviewer's), and the PRD goes to Gate 1 anyway. You break the tie.
+- **AP3 - No pushback through rewrites after Gate 1.** If the architect finds an approved PRD requirement infeasible or too costly during Design or later, it does not ask the PM to rewrite. It raises a "PRD change request" Open Question with its design options and keeps working on the parts that aren't affected. You decide, and only then does the PM revise the PRD (which goes back through Gate 1).
+- **AP4 - Visible counter and escalation.** `## Team State` keeps a `Review ledger`: the current PRD version, the review round, and open disputes, each with an ID and the cycle it was first raised. If the same dispute is still open after two cycles in a row, the orchestrator must end the cycle with `## Loop Signal: block - PM/architect dispute: <topic>`. A new version number doesn't count as progress if the same dispute is still open.
+- **AP5 - Same rules for ADRs.** For ADRs the architect is the owner and the PM, security engineer or infra engineer are reviewers. AP1-AP4 apply in the same way.
+
 ## Deliverables (`projects/lean-llm-serve/`)
 
 ```
@@ -87,9 +94,19 @@ deploy/                 # Dockerfile, compose, IaC (never applied by agents), RU
 - **`prd-format`** - the PRD template and approval protocol:
   - **Sections:** a header with version, status (Draft / Awaiting approval / Approved vN) and date. Then Objective, Target users and personas, Reference use cases (one subsection per D8 project: request pattern, latency tolerance, output format, volume, proposed priority tier), Scope, Non-goals, User stories, Functional requirements (numbered FR-n), Non-functional requirements (NFR-n: latency, throughput, footprint, cost), Priority and access policy, Success metrics, Roadmap (M1 = LLM serving, in scope; M2+ = agentic support: memory, tool calls, web search, local tools, MCP, multi-agent, with the TextAuditAI agentic scenario; listed as direction, not requirements), Assumptions, and Open questions.
   - **Rules:** the version goes up on every revision, and there is a changelog.
+  - **Review protocol (AP1-AP2):** a "Review log" table lists each comment with its reviewer, PRD version, Accepted/Rejected status and a one-line reason. There is at most one review per reviewer per version and at most 2 rounds before Gate 1. When the cap is reached, the open items are listed under "Disputed - for human decision" with both positions.
 - **`decision-record`** - the ADR template: Context, PRD requirements served, Reference use cases affected, M2 impact (what it blocks or eases for memory, tools, MCP and multi-agent, and any cheap extension point), Options (each with footprint, monthly cost estimate, ops burden and lock-in), Recommendation, Status (Proposed/Accepted/Superseded) and Human decision ref. Used by the architect, and by any role that proposes a decision.
 - **`leanness-rubric`** - a 0-2 scored checklist covering dependency count and justification, number of moving parts or processes, image size, idle cost, and config surface. A ban list (Kubernetes, service mesh, managed ML platforms) applies unless an Accepted ADR allows it. The QA reviewer scores each change, and the architect checks each ADR against it.
 - **`quality-gate`** - the protocol QA runs before anything is marked done or a phase advances: tests pass, lint is clean, a secret scan is clean, a local smoke test against the mock engine passes, there are no cloud-mutating commands or credentials in the code or scripts, the docs are updated for any API change, and every PRD requirement in scope has a test or a documented check.
+
+## Starter consensus `## Team State` fields
+
+```
+Phase gates: Gate 1 (PRD) = pending | Gate 2 (Design) = pending
+Review ledger: PRD v0 (not drafted) | review round 0/2 | open disputes: none
+ADR status: none drafted
+Build status: not started
+```
 
 ## Standing directives (`human_directives.md`)
 
