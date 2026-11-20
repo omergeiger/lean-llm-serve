@@ -2,7 +2,7 @@
 
 | Version | Status | Date |
 |---|---|---|
-| v2 | Awaiting approval | 2026-11-20 |
+| v2 | Approved v2 | 2026-11-20 |
 
 ## 1. Objective
 
@@ -284,7 +284,11 @@ Hand-offs to the architect for Gate 2 (decided by the human there, not in this P
 
 | ID | Reviewer | PRD version | Comment (short) | Decision | Reason |
 |---|---|---|---|---|---|
-| (none yet) | | | | | |
+| R-A-1 | architect | v2 | FR-27 wake-on-request cannot be met on a plain VM without an always-on wake component; proposes operator wake by hand or schedule, connection errors while stopped, about 4 min cold start, in-memory queue lost at shutdown (change request CR-1). | Pending human decision | Changes the scope of approved FR-27 (D4); goes to the human as CR-1. If approved, folded into v3. |
+| R-A-2 | architect | v2 | FR-26 and FR-8 "model warming" error cannot be returned while the host is stopped. | Pending human decision | Same root cause as R-A-1; covered by CR-1. |
+| R-A-3 | architect | v2 | Interpretations: per-key cost is an allocation when spend is driven by awake time (FR-22, FR-23); streaming together with a JSON schema is rejected in M1 (FR-3, FR-5). | Accepted | Both fit the PRD's intent (FR-3 forbids a success with invalid JSON; FR-5 is Should); recorded in the design, no PRD change. |
+| R-A-4 | architect | v2 | HTTPS needs an operator-owned DNS name pointing at the host. | Accepted, deferred to v3 | A deployment prerequisite, not a scope change, but v2 is approved and cannot be edited in place; add it as an Assumption in v3 together with CR-1, and the runbook states it meanwhile. |
+| R-A-5 | architect | v2 | Status header still said "Awaiting approval" after the human approved v2. | Accepted | Header set to Approved v2; administrative, no content change. |
 
 ## 15. Disputed - for Human Decision
 

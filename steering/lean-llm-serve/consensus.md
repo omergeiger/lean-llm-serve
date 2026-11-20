@@ -1,33 +1,32 @@
 ## Last Updated
-2026-11-20T09:41:21Z
+2026-11-20T09:56:16Z
 
 ## Current Phase
-Define
+Design
 
 ## What We Did This Cycle
-- Gate 1 round 1 feedback: PRD v1 not approved. product-manager revised the PRD to v2 (projects/lean-llm-serve/docs/prd.md), folding in the answers to OQ-1 to OQ-10 and closing them in the document. Status: Awaiting approval.
-- Key v2 changes: 2 tiers by key (P0 admin, P1 invited), up to 10 invited keys configurable to 100, aging only within P1, invited defaults 10 req/min and 100k tokens/day, OpenAI-compatible chat-completions, streaming only if the engine makes it cheap, per-tier retention (P0 content 30 days, P1 none, metadata 30 days), one general model, idle shutdown after N minutes. Dollar cap and cap behavior deferred to the architect's hosting/cost ADR.
-- No architect or security review of v2 before the gate, per the human's instruction (zero review rounds).
+- Gate 1 passed: "PRD v2 approved" is in `## Answers`. Phase moved Define -> Design. The product-manager marked the PRD `Approved v2` and logged the architect's review (R-A-1 to R-A-5) with one-line accept/reject each; no scope change.
+- architect wrote `docs/design.md` and ADR-0001 to ADR-0007 (all Proposed; 0006 and 0007 are confirm ADRs). Recommendations: AWS g6.xlarge (L4) + llama.cpp + Qwen3-30B-A3B Q4 stopped when idle; two-level FIFO with a reserved P0 slot; hashed keys in SQLite; self-metered budget with hard stop; Python/Starlette.
+- security-engineer reviewed PRD and ADRs and wrote `docs/threat-model.md` (21 threats). Three blocking comments for Gate 2 (S1 pre-auth protection, S2 host-level max-uptime power-off and idle-timer rules, S3 engine on internal network only and firewall rules) plus S4 to S10 non-blocking.
+- The 3-agent cap was reached, so the architect has not yet folded S1 to S3 into the ADRs. Gate 2 questions are deferred one cycle so the human decides on a clean design.
 - Token-shape scan over projects, by-product docs and consensus: clean, no redactions.
 - Acknowledged directives: D1, D2, D3, D4, D5, D6, D7, D8, D9, D10
 
 ## Key Decisions
-- Resubmit v2 to Gate 1 with PM-only revision, as instructed. Hosting, engine, model, stack, budget figures stay undecided for Design (D5).
-- All reference apps are treated as P0 (admin keys); EnglishUnseenTutorAgent moved from P1 to P0.
-- Riskiest item flagged for Design: idle shutdown wake-on-request (FR-27) versus the lean footprint (NFR-9); if no option fits, the architect raises a PRD change request.
+- All ADRs stay Proposed; nothing is built (D4, D5).
+- FR-27 per the human's guidance: lean footprint wins; no always-on wake component. Raised as PRD change request CR-1 (recommend: operator wakes by hand or on schedule, connection errors while stopped, model_warming error during load, in-memory queue lost at shutdown).
+- PM deferred the DNS-name assumption (R-A-4) to a PRD v3, since approved versions are not edited in place. Hourly prices in the ADRs are from memory and must be verified before Gate 2.
 
 ## Next Action
-Human: approve PRD v2 (write "PRD v2 approved" in `## Answers`) or give further feedback. On approval the PM marks it Approved v2, the architect and security-engineer review it at the start of Design, and the architect begins design.md and ADRs.
+Architect (first, per phase rule): fold security comments S1 to S3 (blocking) and S4 to S10 into the ADRs and design.md; accept or reject each with a one-line reason; fix warm-up error semantics (P0 warm-up timeouts return `model_warming`) and the budget-cap-shutdown versus NFR-8/NFR-10 tension; verify price figures. Security-engineer re-checks once. Then the orchestrator turns every Proposed ADR plus CR-1 into Gate 2 Open Questions and ends with a block signal for design decisions.
 
 ## Team State
-PM finished PRD v2; no other work can proceed before Gate 1.
-Phase gates: Gate 1 (PRD) = awaiting human | Gate 2 (Design) = pending
-Review ledger: PRD v2 (Awaiting approval) | review round 0/1 (after-feedback cap; reviewers run after approval at Design start) | disputes: none
-ADR status: none drafted
+Architect and security-engineer first-round reviews complete. No other work can proceed past the ADRs; no engineer work is allowed before Gate 2.
+Phase gates: Gate 1 (PRD) = approved v2 | Gate 2 (Design) = pending
+Review ledger: PRD v2 (Approved v2) | review round 1/1 used (architect); CR-1 pending human | disputes: none. ADRs: round 1/2 used (security S1-S10), architect revision pending
+ADR status: ADR-0001 serving-stack = Proposed, ADR-0002 queue-scheduling = Proposed, ADR-0003 auth = Proposed, ADR-0004 cost-control = Proposed, ADR-0005 language-stack = Proposed, ADR-0006 api-shape-streaming = Proposed (confirm), ADR-0007 tiers-retention = Proposed (confirm)
 Build status: not started
 Last quality gate: not run
 
 ## Open Questions
-1. Approve PRD v2? Options: "PRD v2 approved" / further feedback for a v3. Team recommendation: approve; all ten of your answers are folded in and no product-level questions remain open. Hosting, engine, model, stack, monthly cap and idle N will come as ADR questions at Gate 2.
-
-## Loop Signal: block - awaiting PRD approval
+(none this cycle - Gate 2 questions are issued next cycle after the architect revises the ADRs.) Heads-up on what is coming: serving stack (recommend AWS L4 + llama.cpp + Qwen3-30B-A3B, includes approving an ~18.6 GB model download on the cloud host), queue policy, auth, cost cap (recommend $150/month, warn 70%, hard stop 100%), stack, and CR-1 on FR-27.
