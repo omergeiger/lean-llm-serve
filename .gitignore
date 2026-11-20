@@ -17,3 +17,8 @@ INSTINCT-PATTERNS.md
 
 # /adapt scratch - the proposal preview is deleted on approval; ignore as a backstop
 *.tmp.md
+
+# Env files - never committed (git_sync stages everything)
+.env
+.env.*
+!.env.example

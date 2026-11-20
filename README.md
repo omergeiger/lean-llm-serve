@@ -1,3 +1,15 @@
+# lean-llm-serve (built on Adaptable Agent Team)
+
+> **This is a private project repo**, created from the public template [omergeiger/adaptable-agent-team](https://github.com/omergeiger/adaptable-agent-team) with its history kept. It is not a GitHub fork. Here the agent team is adapted to build **lean-llm-serve**: a slim, cloud-hostable service that serves open-weight LLMs with a priority queue. Milestone 1 is LLM serving; Milestone 2 and later add support for agentic applications (memory, tool calls, MCP, multi-agent).
+>
+> - Project setup: `config.yaml`, `steering/lean-llm-serve/`, `src/resources/PROMPT.md`, `src/resources/loop-plugin/{agents,skills}/`
+> - Deliverables: `projects/lean-llm-serve/` (created by the loop)
+> - Template updates: `git fetch upstream && git merge upstream/main`. The `upstream` push URL is disabled. Changes to the generic framework are copied by hand into the template repo.
+>
+> The rest of this README is the template's documentation.
+
+---
+
 # Adaptable Agent Team
 
 An open-source framework for multi-agent orchestration with Claude Code. Give it a goal and it puts together a team of agents with distinct roles who work on it together, one cycle at a time - each cycle a headless Claude Code session, with the agents handing off through a shared consensus file. It suits any task that benefits from several perspectives working in turn.

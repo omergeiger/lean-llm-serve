@@ -1,18 +1,25 @@
 # Pristine template defaults. `active_project` and `squad` are set by /adapt;
 # until then the loop detects an unadapted project and exits, directing you to
 # run /adapt. Do not point `active_project` at a real project before adapting.
-active_project: example
+active_project: lean-llm-serve
 
 loop_interval_seconds: 30
 single_cycle: true
-git_sync: false
+git_sync: true
 
 # Worker role slugs, populated by /adapt (one src/resources/loop-plugin/agents/<role>.md per entry).
 # The orchestrator is never listed here - the headless cycle session is the orchestrator.
-squad: []
+squad:
+  - product-manager
+  - architect
+  - backend-engineer
+  - infra-engineer
+  - security-engineer
+  - qa-reviewer
+  - docs-writer
 
 model: claude-sonnet-5-5
 
 cycle_timeout_seconds: 1800
-verbosity: false
+verbosity: true
 max_cycle_logs: 50
