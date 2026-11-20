@@ -233,6 +233,9 @@ def run_cycle(
         stderr=subprocess.STDOUT,
         cwd=str(REPO_ROOT),
         text=True,
+        # Headless sessions end when the orchestrator ends its turn, killing any
+        # background sub-agent or shell with its work lost. Force foreground.
+        env={**os.environ, "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"},
         # Own session so a terminal Ctrl-C (SIGINT to the loop's process group)
         # does not reach the child; the cycle finishes and the loop exits
         # gracefully at the next stop-event check.

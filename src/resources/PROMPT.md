@@ -24,7 +24,7 @@ Priority order: **Ship > Plan > Discuss**
 
 Use the Task tool to delegate work to worker agents from the available roster (injected below), passing each agent's listed `subagent_type`. Choose the subset most relevant to the task - do not invoke all agents if only some are needed.
 
-**Run every sub-agent in the foreground and wait for its result** (never `run_in_background: true`). This is a headless session: when you end your turn, the session ends and any background agent is killed with its work lost. Run independent agents as parallel foreground calls in one message if needed, and end your turn only after every sub-agent has returned and `consensus.md` is written.
+**Run every sub-agent in the foreground and wait for its result: pass `run_in_background: false` explicitly in every Task/Agent call.** Omitting the parameter launches the agent in the background by default. This is a headless session: when you end your turn, the session ends and any background agent is killed with its work lost. Run independent agents as parallel foreground calls in one message if needed, and end your turn only after every sub-agent has returned and `consensus.md` is written.
 
 #### Project: lean-llm-serve
 

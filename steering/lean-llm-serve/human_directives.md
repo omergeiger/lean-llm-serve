@@ -15,6 +15,8 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 <!-- One-off instructions, numbered O1, O2, ...; supersede consensus Next Action. Remove when satisfied. -->
 
+O1. Cycles 5 and 6 failed (`fail:unchanged`): a framework bug ran the architect in the background and killed it before it wrote any file. That bug is fixed. The architect's research from both cycles was recovered into `auto-outputs/lean-llm-serve/docs/cycle-0006-recovered-architect-research.md` (65 excerpts of pages and searches it read). Orchestrator: pass that path to the architect in this cycle's task. Architect: read it first and reuse it to avoid repeating searches. Treat it as unverified leads: re-check any price or figure you rely on and state the date checked. Then carry out the "Gate 2 answers, round 1" work. Do not try to read the raw transcripts under `~/.claude`.
+
 ## Answers
 
 <!-- Responses to Open Questions from consensus.md. Gate approvals must name the exact version, e.g. "PRD v2 approved". -->
