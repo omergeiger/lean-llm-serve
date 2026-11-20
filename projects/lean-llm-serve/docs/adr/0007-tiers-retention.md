@@ -2,17 +2,22 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | confirm | priority tiers, data retention | 2026-11-20 | Answers OQ-2, OQ-3, OQ-8 |
+| Proposed | confirm | priority tiers, data retention | 2026-11-20 | Answers OQ-2, OQ-3, OQ-4, OQ-8 |
 
-**Context:** OQ-2 fixes two tiers by key (P0 admin, P1 invited) with room for a later open-link tier; OQ-8 fixes retention (P0 content 30 d, P1 content never, metadata 30 d for all).
-**Serves:** FR-10, FR-19, FR-24, FR-25, SM-7 (PRD v2). **Use cases:** all three are P0 and keep content 30 d for debugging (helps).
+**Context:** two tiers by key (P0 admin, P1 invited, up to 10 users, 100 by config), aging within P1 only; P1 defaults 10 req/min and 100k tokens/day; retention P0 content 30 d, P1 never, metadata 30 d.
+**Serves:** FR-10, FR-19, FR-21, FR-24, FR-25, SM-7 (PRD v2). **Use cases:** all three are P0 and keep content 30 d for debugging (helps).
 
 | Option | Footprint | Monthly cost | Ops burden | Lock-in | Leanness /12 |
 |---|---|---|---|---|---|
-| Ordered tier table in config (name, queue limits, quota defaults, `content_days`, `metadata_days`); tier set on the key | config + 2 SQLite tables | $0 / $0 | low | low | 12 |
+| Ordered tier table in config (name, queue limits, quotas, `content_days`, `metadata_days`); tier set on the key | config + 2 SQLite tables | $0 / $0 | low | low | 12 |
 
-- P1 (`content_days = 0`) content is never written to the store, logs or error reports; an hourly sweeper deletes rows past their period.
+- P1 content is never written to store, logs or error reports; hourly sweeper; `secure_delete` on; missing `content_days` = 0 and fails startup validation (S7).
 
-**M2 Impact:** a lower tier or session/memory retention is a config row or migration, not an API change. **Recommendation:** confirm.
+**M2 Impact:** a lower tier or session/memory retention is a config row or migration. **Recommendation:** confirm. **Question:** Confirm the two-tier table and per-tier retention as configured defaults?
+
+## Review Log
+| ID | Reviewer | Comment (short) | Decision | Reason |
+|---|---|---|---|---|
+| S7 | security-engineer | Retention fails closed; secure delete | Accepted | Cheap and protects the P1 promise |
 
 ## Decision

@@ -1,50 +1,53 @@
-# ADR-0001: Serving stack - hosting, engine, model, idle shutdown and budget numbers
+# ADR-0001: Serving stack - hosting, engine, model and idle behavior
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | hosting, engine, model, idle shutdown N, budget values | 2026-11-20 | pending |
+| Proposed | full | hosting, engine, model, idle behavior (FR-27) | 2026-11-20 | pending (Gate 2 early answers applied: budget, hosting direction, 8B CPU option, portability, CR-1) |
 
 ## Context
-- One host, one open-weight model, OpenAI-compatible API, at least 30 tok/s warm, schema-constrained JSON (PRD v2 FR-1, FR-3, NFR-3).
-- Idle shutdown after N minutes (FR-27), but lean footprint wins: no always-on wake component (Gate 1 round 2 guidance). Budget cap, warn threshold and behavior-at-cap are ours to propose (OQ-5).
-- Model must allow tool-call output and 16k+ context for M2 (PRD section 11).
-- All options use llama.cpp `llama-server` + Qwen3-30B-A3B-Instruct-2507 Q4_K_M (Apache 2.0, about 18.6 GB) unless noted. Sizing, engine comparison and cost tables: [design.md sections 5-7](../design.md).
+- Target $0 with a non-trivial open-weight model; otherwise a $10/month hard cap, money to the compute instance only; VM preferred over serverless; always-on only if cheapest (Gate 2 early answers).
+- Oracle Always Free A1 is now 2 OCPU / 12 GB (was 4 / 24, halved in 2026; verified on Oracle's docs 2026-11-20), so the "4 cores, 24 GB" option no longer exists for free.
+- No option at $0 or within $10 always-on reaches NFR-3 (30 tok/s). Prices, sizing, CPU estimates and sources: [design.md sections 5, 6, 13](../design.md).
 
 ## PRD Requirements Served
-FR-1, FR-3, FR-5, FR-6, FR-16, FR-22, FR-26, FR-27, FR-30, FR-31, NFR-3, NFR-4, NFR-6, NFR-7, NFR-8, NFR-9 (PRD v2)
+FR-1, FR-3, FR-5, FR-6, FR-26, FR-27, FR-30, FR-31, NFR-3 (gap, CR-2), NFR-4 (gap, CR-2), NFR-6, NFR-7, NFR-9 (PRD v2)
 
 ## Reference Use Cases Affected
-- DebatingAgents: helps - 50-80 tok/s and streaming keep turns interactive; cold start hurts the first turn after idle.
-- TextAuditAI: helps - grammar-constrained JSON plus a 30B-class MoE for exact quoting, within 60 s.
-- EnglishUnseenTutorAgent: helps - temperature passes through; JSON can become schema-enforced.
+- DebatingAgents: hurts on speed - moderator decision about 45-65 s; streamed turns at 3-5 tok/s are near reading speed; prompt cache keeps the growing transcript cheap.
+- TextAuditAI: hurts - 3.5-6 min per request; its own 60 s give-up must be raised by its owner. Grammar-enforced JSON still helps.
+- EnglishUnseenTutorAgent: hurts on speed - 2-3.5 min per step vs 10-30 s; temperature and JSON fully supported.
 
 ## Options
-| Option | Footprint | Monthly cost (idle / typical 90 h) | Ops burden | Lock-in | Leanness /12 |
+All options: llama.cpp `llama-server` + Qwen3-8B Q4_K_M (5.03 GB, Apache 2.0, non-thinking), Docker Compose, SQLite. Model is a config switch (fallback Qwen3-4B-Instruct-2507, about 2x faster).
+
+| Option | Footprint | Monthly cost (idle / typical) | Ops burden | Lock-in | Leanness /12 |
 |---|---|---|---|---|---|
-| A: AWS EC2 g6.xlarge (L4 24 GB), stop on idle | 1 VM, 2 containers, SQLite | $15 / $87 | low-med: GPU quota request, manual/scheduled wake | low | 10 |
-| B: RunPod GPU pod (L4 24 GB), stop on idle | 1 pod, 2 processes, SQLite | $16 / $56 | med: GPU may be unavailable on resume; proxy timeout | low | 10 |
-| C: Hetzner GEX44 dedicated (20 GB), always-on, gpt-oss-20b | 1 server, 2 containers, SQLite | $200 / $200 | low: no wake, no cold starts | low | 9 |
-| D: Modal serverless (L4), scale to zero | 1 container (2 processes), Modal Volume | about $1 / $52 (after $30 credit) | med: platform SDK, volume commits | high | 9 |
+| A: Oracle Always Free A1 2 OCPU / 12 GB, CPU, always-on | 1 VM, 2 containers | $0 / $0 | low; A1 capacity can be scarce at sign-up | low | 11 |
+| B: Oracle A1 Pay As You Go 3 OCPU / 12 GB, always-on | same | $7.30-9.57 / same | low; card billed | low | 10 |
+| C: GCP g2-standard-4 Spot (L4), stop on idle | 1 VM, 2 containers, CUDA image | disk + IP (unverified) / about $10 for 25-30 awake h | med: manual wake, preemption, GPU quota | low | 9 |
+| D: Hetzner CX33 4 shared vCPU / 8 GB, always-on | same | about $10.4 (EUR 8.99) / same | low | low | 10 |
 
-- **A:** plain VM with Docker Compose. Idle watcher triggers a host poweroff (instance stops; only disk and IP billed). Wake by hand or provider schedule. Scores L3 1 (CUDA engine image about 2-3 GB), L4 1 (small fixed idle cost).
-- **B:** cheapest awake hour. A stopped pod is pinned to its machine, so the GPU may be taken when you resume; this undermines idle shutdown. Same scores as A, lower reliability.
-- **C:** flat, predictable bill, FR-27 satisfied by the "always-on if cheap" clause (idle shutdown off). Model must fit 20 GB, so gpt-oss-20b (reasoning tokens add latency). L4 0 (large idle cost).
-- **D:** true wake-on-request with no component of ours, so FR-27 holds as written. But SQLite on a network volume, deploy defined in the platform SDK, and a ban-list question (we run the engine ourselves, so I judge it not a managed ML platform; please confirm). L1 1, L5 1.
-- **Engine within any option:** vLLM is swappable through the same HTTP adapter, but its image is about 8-10 GB and cold start is slower; its batching advantage is unused at this volume. Ollama adds a model-manager layer for no gain.
-
-**Proposed numbers (option A):** cap $150/month; warn 70% ($105, status only); P1 cutoff 85%; at 100% refuse all generation and stop the host (ADR-0004). Idle N = 30 min. Idle-cost target at most $20/month (NFR-7). Cold-start limit 5 min from wake to ready (NFR-6). Model download about 18.6 GB on the cloud host needs approval under the 2 GB rule.
+- **A:** $0, 3-5 tok/s (estimate). Memory fits 2 slots x 8k context. Model in RAM keeps the VM out of Oracle's idle-reclaim rule. L5 1 (TLS renewal timer and profile settings).
+- **B:** about 1.5x A's speed for $7.30 or $9.57 (two Oracle price pages disagree). Still misses NFR-3. L4 1.
+- **C:** meets NFR-3/NFR-4 while awake (40-60 tok/s est.), but $10 buys only about 25-30 awake hours; CR-1 returns (no always-on wake component); disk and IP are paid items needing approval. L3 1, L4 1, L5 1.
+- **D:** same speed as A for money; over $10 after FX; "currently unavailable" when checked. L4 1.
+- Rejected: GCP e2-micro free (1 GB, trivial model only), AWS Free plan (6-month credits), Cloudflare Workers AI (managed inference, ban list). Engines: Ollama adds a manager layer; vLLM is GPU-oriented.
 
 ## M2 Impact
-- Qwen3-30B-A3B is tool-call trained with long native context; `--jinja` chat templates are on now. Eases tool calls and memory.
-- Engine adapter is plain OpenAI-compatible HTTP, so a second engine or model later is a config change. Extension point: yes, the `Engine` interface (no implementation beyond llama.cpp and mock).
-- D would make an in-process agent runtime subject to platform container limits; A-C do not constrain M2.
+- Qwen3-8B is tool-call trained with 32k native context; `--jinja` is on. Eases tool calls.
+- CPU speed makes multi-call agent loops slow. Extension point: yes, the `Engine` interface plus `deploy/targets/<name>/` folders, so M2 can move to a faster host by config.
+- No option blocks memory or multi-agent work.
 
 ## Recommendation
-Option A. Lowest ops risk among the scale-to-zero-ish options, plain VM with near-zero lock-in, and a typical month well under the proposed $150 cap. It needs no always-on wake component, so it accepts weaker idle behavior: manual or scheduled wake, connection errors while stopped, about 4 min cold starts (PRD change request on FR-27). If you would rather keep FR-27 as written, choose D.
+Option A with Qwen3-8B. It is the only $0 option with a non-trivial model, it is always-on so CR-1 no longer applies, and the human accepted the CPU tradeoff; the speed gap is raised as CR-2. Approve the 5.03 GB model download on the cloud host (D7). If NFR-3 must hold, choose C and reopen CR-1.
+
+**Question:** Approve option A (Oracle Always Free A1, CPU, Qwen3-8B, always-on, 5.03 GB download on the host), or pick B, C or D?
 
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
 |---|---|---|---|---|
+| S3 | security-engineer | Engine on internal network only; firewall 443 (80 for ACME); non-root; no Docker socket | Accepted | Engine has no auth; `internal: true` network, no published port (design section 8) |
+| S2 (part) | security-engineer | Host-level max-uptime power-off | Accepted, adapted | Kept for stop-on-idle option C; off for always-on $0 host, where it would only take a free service down |
 
 ## Disputed - for Human Decision
 (none)

@@ -6,45 +6,46 @@
 
 ## Context
 - The service is an async gateway: auth, queue, SQLite, HTTP streaming to the engine. Every runtime dependency needs a one-line reason (D3).
-- Must run and test on a GPU-less Mac in a project-local environment (FR-29, NFR-12; no system-wide installs).
-- M2 needs an agent runtime, tool calls and MCP clients in the same process (PRD section 11).
+- Must run and test on a GPU-less Mac in a project-local environment (FR-29, NFR-12) and run on an arm64 host (ADR-0001 A).
+- M2 needs an agent runtime, tool calls and MCP clients in the same process.
 
 ## PRD Requirements Served
 FR-1, FR-3, FR-5, FR-28, FR-29, NFR-1, NFR-5, NFR-9, NFR-12 (PRD v2)
 
 ## Reference Use Cases Affected
-- EnglishUnseenTutorAgent: helps - same language; its framework already has an OpenAI-compatible client path.
+- EnglishUnseenTutorAgent: helps - same language; its framework has an OpenAI-compatible client path.
 - DebatingAgents / TextAuditAI: neutral - they call over HTTP.
 
 ## Options
 | Option | Footprint | Monthly cost (idle / typical) | Ops burden | Lock-in | Leanness /12 |
 |---|---|---|---|---|---|
-| A: Python 3.12, Starlette + uvicorn + httpx + jsonschema | image about 160 MB | $0 / $0 | low | low | 11 |
-| B: Go, stdlib `net/http` + pure-Go SQLite + a JSON Schema lib | image about 25 MB | $0 / $0 | low | low | 12 |
-| C: TypeScript on Node 22, Fastify + better-sqlite3 + ajv | image about 200 MB | $0 / $0 | low | low | 10 |
+| A: Python 3.12, Starlette + uvicorn + httpx + jsonschema | image about 160 MB, multi-arch | $0 / $0 | low | low | 11 |
+| B: Go, stdlib `net/http` + pure-Go SQLite + JSON Schema lib | image about 25 MB | $0 / $0 | low | low | 12 |
+| C: TypeScript on Node 22, Fastify + better-sqlite3 + ajv | image about 200 MB | $0 / $0 | med: native addon on arm64 | low | 10 |
 
-- **A:** 4 runtime dependencies (below); stdlib `asyncio`, `sqlite3`, `tomllib`, `secrets`. L3 1 (Python base image), but the engine image (about 2-3 GB) and weights dominate anyway.
-- **B:** smallest artifact and a single binary. The agent, MCP and evaluation ecosystem M2 will lean on is thinner, and contributors are slower to iterate.
-- **C:** matches two reference apps' language. More transitive dependencies; native SQLite addon needs a build toolchain. L1 1, L3 1.
-- FastAPI was considered as a variant of A: it adds pydantic and OpenAPI generation for one convenience. Rejected.
+- **A:** 4 runtime dependencies; stdlib `asyncio`, `sqlite3`, `tomllib`, `secrets`, `ssl`. L3 1 (Python base image). Memory use (about 60-100 MB) is small next to the 5 GB model in 12 GB RAM.
+- **B:** smallest artifact; thinner M2 agent and MCP ecosystem, slower iteration. **C:** more transitive dependencies; native SQLite addon needs a toolchain. L1 1, L3 1. FastAPI (variant of A) rejected: adds pydantic for one convenience.
 
 **Runtime dependencies (option A):**
 - `starlette` - ASGI routing and server-sent-event responses without writing a framework.
-- `uvicorn` - ASGI server with built-in TLS (ADR-0003).
-- `httpx` - async HTTP client with streaming and cancellation for the engine adapter; its `MockTransport` tests the adapter with no second process.
+- `uvicorn` - ASGI server with built-in TLS (ADR-0003), so no proxy process.
+- `httpx` - async streaming client with cancellation for the engine adapter; `MockTransport` tests it with no second process.
 - `jsonschema` - validates structured output against the caller's schema (FR-3); no stdlib equivalent.
 
-Dev-only: `pytest` (tests use anyio's pytest plugin, already pulled in by Starlette).
+**Deploy-only images (not service dependencies):** `llama.cpp` server CPU arm64 image - the engine (ADR-0001); `certbot` one-shot image - issues and renews the IP certificate, exits after each run (ADR-0003). Both pinned by digest. Dev-only: `pytest`.
 
 ## M2 Impact
-- Eases M2: the MCP Python SDK and most agent tooling are Python-first, and the in-process scheduler (ADR-0002) can be called directly by an agent runtime. Extension point: no extra one needed.
+- Eases M2: the MCP Python SDK and most agent tooling are Python-first, and the in-process scheduler can be called directly by an agent runtime. Extension point: none extra.
 
 ## Recommendation
-Option A. B is one point leaner on image size, but A keeps the M2 path short (MCP and agent libraries) with only four small dependencies, and the image-size difference is negligible next to the engine image and model weights.
+Option A. B is one point leaner on image size, but A keeps the M2 path short with four small dependencies, and builds unchanged for the arm64 host.
+
+**Question:** Approve Python 3.12 with Starlette, uvicorn, httpx and jsonschema as the only runtime dependencies?
 
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
 |---|---|---|---|---|
+| S4 (part) | security-engineer | Pin image digests and dependency versions | Accepted | Pinned images and a locked dependency file; no new dependency without an ADR line |
 
 ## Disputed - for Human Decision
 (none)
