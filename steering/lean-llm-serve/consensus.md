@@ -1,43 +1,46 @@
 ## Last Updated
-2026-11-20T12:08:11Z
+2026-11-20T14:05:01Z
 
 ## Current Phase
 Design
 
 ## What We Did This Cycle
-- architect reworked design.md and ADR-0001 to ADR-0007 for the $0 / $10 budget, applied the early Gate 2 answers (A1 at cap, portability seams, TLS without a domain) and folded in security comments S1-S9 (S2, S3, S6 adapted; S10 rejected as out of PRD scope). Prices checked 2026-11-20. Oracle Always Free A1 is now 2 cores / 12 GB (not 4 / 24).
-- security-engineer re-check: S1, S2, S3 resolved, no blocking items. Threat model updated in place (new T22-T24, R9).
+- O1 executed: architect read the recovered research as leads, re-checked prices on 2026-11-20 and reworked ADR-0001 (split hosting W4), ADR-0004 (external cap), design.md, plus small edits to ADR-0002/0003/0005/0006/0007. All ADRs stay Proposed.
+- security-engineer did the single AP2 review round on the changed sections: comments S11-S21 (S11 wake correctness and S12 forced-wake abuse are blocking for build), and rewrote threat-model.md for the split topology.
+- product-manager drafted PRD v3 (Awaiting approval) with the 9 changes from design.md section 10; CR-1 and CR-2 closed in it.
 - Token-shape scan over projects, by-product docs and consensus: clean, no redactions.
-- Gate 2 questions issued below. Loop blocks for design decisions.
-- Acknowledged directives: D1, D2, D3, D4, D5, D6, D7, D8, D9, D10
+- Acknowledged directives: O1, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10
 
 ## Key Decisions
-- All ADRs stay Proposed until the human answers (D4, D5). Nothing is built.
-- Recommended stack: Oracle Always Free A1 CPU-only, always-on, llama.cpp, Qwen3-8B (5.03 GB download on the host, needs approval under D7), in-process queue with reserved P0 slot, hashed keys in SQLite, Let's Encrypt IP-address cert with self-signed pinned fallback, in-service cost meter, Python 3.12 + starlette/uvicorn/httpx/jsonschema.
-- CR-1 (FR-27 idle shutdown) no longer applies because the recommended host is always-on. It returns only if option C (GCP L4 Spot) is chosen.
-- Hosting ranking (verified 2026-11-20 unless noted): 1) Oracle free A1 $0, ~3-5 tok/s est.; 2) Oracle A1 pay-as-you-go ~$7.30-9.57 (sources disagree, unverified); 3) GCP L4 Spot ~$10 for 25-30 awake hours, 40-60 tok/s, stops when idle; 4) Hetzner CX33 ~EUR 8.99, over $10.
-- Unverified: Oracle PAYG rates, GCP Spot/disk/IP prices, that a free-only Oracle account cannot be billed, fixed public IP, CPU tok/s (estimates).
+- Recommended: W4 split hosting. Free always-on Oracle A1 gateway (API, auth, queue, meter, T1 IP cert) wakes an on-demand RunPod A5000 24 GB pod ($0.27/h) running Qwen3-30B-A3B-Instruct-2507 via llama.cpp, 15 min idle shutdown, 8 h max awake. Est. $1.75 idle, ~$13.90 typical (45 GPU h), 80-120 tok/s (estimate), cold start 1.5-4 min, 4 slots (P1 max 3). Prices checked 2026-11-20.
+- Runner-ups: B Oracle + AWS g4dn Spot T4 (~$12.75, 20-40 tok/s, NFR-3 at risk); C all-GCP L4 Spot (~$24, needs billing reopened); D always-on CPU Contabo (~$25, 8-15 tok/s, too slow). $50 buys ~175 A5000 hours.
+- External cap: RunPod prepaid credit with auto-pay off, loaded to exactly $20 (worst-case overshoot $0, no extra component); in-service meter is second layer (warn 70%, P1 cut 85%, cap 100%). GCP would need Pub/Sub plus a function, not recommended.
+- No CPU fallback model on the gateway during wake (second model is a PRD non-goal; CPU too slow).
+- Unverified: GPU tok/s, RunPod API fields, cold start and capacity, Oracle idle-reclaim rule, AWS budget lag, proxy data policy.
 
 ## Next Action
-Wait for the human to answer GQ-1 to GQ-7 and CR-2 in `## Answers`. Then the architect marks ADRs Accepted (or revises per answers) and the phase advances to Build; the PM drafts PRD v3 if CR-2 option (a) or (c) is chosen.
+Wait for the human to answer GQ-1 to GQ-10, approve or revise PRD v3, and reply "Design approved". Then the architect applies S11-S21 (accept or reject each once) and marks ADRs Accepted, and the phase advances to Build.
 
 ## Team State
-Design complete and reviewed; waiting on human. No other work can proceed.
-Phase gates: Gate 1 (PRD) = approved v2 | Gate 2 (Design) = awaiting human
-Review ledger: PRD v2 (Approved v2) | review round 1/1 used (architect); CR-1 not applicable (always-on), CR-2 pending human | disputes: none. ADRs: round 2/2 used (security S1-S10 then re-check), no open disputes
+Waiting on human. No other work can proceed (build needs Accepted ADRs and an approved PRD v3).
+Phase gates: Gate 1 (PRD) = awaiting human (v3 submitted; v2 approved earlier) | Gate 2 (Design) = awaiting human
+Review ledger: PRD v3 (Awaiting approval) | review round 0/1 (reviewers comment after approval or feedback, changed sections only) | disputes: none. ADRs: round 1/1 used (security S11-S21), architect to answer once after the human's answers | no open disputes
 ADR status: ADR-0001 serving-stack = Proposed, ADR-0002 queue-scheduling = Proposed, ADR-0003 auth = Proposed, ADR-0004 cost-control = Proposed, ADR-0005 language-stack = Proposed, ADR-0006 api-shape-streaming = Proposed (confirm), ADR-0007 tiers-retention = Proposed (confirm)
 Build status: not started
 Last quality gate: not run
 
 ## Open Questions
-- GQ-1 (ADR-0001 hosting + engine + model): A) Oracle Always Free A1, CPU-only, llama.cpp, Qwen3-8B, always-on, 5.03 GB model download on the host (D7) - $0, ~3-5 tok/s; B) Oracle A1 pay-as-you-go, ~1.5x faster, ~$7-10/mo, card billed; C) GCP L4 Spot GPU, stops when idle, ~$10 for 25-30 h, 40-60 tok/s, brings CR-1 back; D) Hetzner CX33, ~EUR 8.99, over $10. Recommend A.
-- GQ-2 (ADR-0002 queue): approve in-process queue with a slot reserved for P0, per-key fairness for P1, 2 slots, P0 waits up to 300 s, P1 up to 120 s? Yes / change limits. Recommend yes.
-- GQ-3 (ADR-0003 auth + TLS): approve hashed keys in SQLite plus T1 (free Let's Encrypt cert for the host IP address)? T2 (self-signed, clients pin) is the fallback. Recommend T1.
-- GQ-4 (ADR-0004 cost): approve in-service meter, A1 at cap (refuse all generation, stop host), $0 cap on the free host ($10 on a paid host), warn 70%, cut invited users at 85%? On the free host the real guard is a free-tier-only Oracle account plus a provider budget alert. Yes / change figures. Recommend yes.
-- GQ-5 (ADR-0005 stack): approve Python 3.12 with starlette, uvicorn, httpx and jsonschema as the only runtime dependencies? Yes / alternative. Recommend yes.
-- GQ-6 (ADR-0006, confirm): OpenAI-compatible chat completions with streaming in M1? Yes / defer streaming.
-- GQ-7 (ADR-0007, confirm): two-tier table (P0 admin, P1 invited) and per-tier retention as in PRD v2? Yes / change.
-- CR-2 (PRD change request on NFR-3 and NFR-4): no option at $0, or always-on within $10, reaches the 30 tok/s target. Estimated on option A: TextAuditAI-shaped request 3.5-6 min, DebatingAgents moderator decision 45-65 s, tutor step 2-3.5 min. Options: (a) restate targets as measured at deploy (at least 3 tok/s, moderator decision within 90 s, first streamed token within 30 s; TextAuditAI owner raises that app's timeout); (b) choose GQ-1 option C and accept limited GPU hours; (c) raise the budget. Recommend (a).
-- Gate 2 approval: reply "Design approved" once GQ-1 to GQ-7 and CR-2 are answered.
+- Approve PRD v3? It changes scope after Gate 1 (two hosts, up to two providers, $20 external cap, 15 min idle release, 5 min cold start, idle cost <= $2/month, 4 slots). Reply "PRD v3 approved" / feedback. Recommend approve.
+- GQ-1 (ADR-0001 hosting + engine + model): A) W4: Oracle free gateway + RunPod A5000 on demand, Qwen3-30B-A3B, ~$14 typical, 18.6 GB weight download to the cloud volume (D7); B) Oracle + AWS T4 Spot VM, ~$13, NFR-3 at risk; C) all Google Cloud L4 Spot, ~$24; D) always-on CPU Contabo, ~$25, slow. Note: a RunPod pod is a container, not a VM; B or C if you need a true VM. Recommend A.
+- GQ-2 (ADR-0002): confirm 4 slots (P1 at most 3, one reserved for P0), waits unchanged (P0 300 s, P1 120 s)? Yes / change. Recommend yes.
+- GQ-3 (ADR-0003): confirm T1 (IP certificate) on the Oracle gateway and a per-wake engine key over RunPod's HTTPS proxy? Yes / T2. Recommend yes.
+- GQ-4 (ADR-0004): $20 RunPod prepaid credit with auto-pay off as the external cap (you top up to exactly $20 on the 1st), plus meter (warn 70%, P1 cut 85%, cap 100%), Oracle kept Free Tier only? Yes / change. Recommend yes.
+- GQ-5 to GQ-7: stay approved/confirmed (no change).
+- GQ-8 (CR-1 wake): W4 with 15 min idle timeout, 5 min cold-start limit, 8 h max awake, or W1 manual? Recommend W4.
+- GQ-9 (behavior at cap): at 100% stop the GPU but keep the $0 gateway up refusing all generation with budget_cap_reached, or also power off the gateway (literal A1)? Recommend keep gateway up.
+- GQ-10 (fallback): CPU fallback model on the gateway while the GPU wakes? Recommend no.
+- GQ-11 (security S12, blocking): limit invited-user wakes: per-key 2 wakes/day and a global P1 awake allowance of about 2 h/day (otherwise one tiny request every 14 min keeps the GPU up and burns the budget)? Yes / change figures. Recommend yes.
+- GQ-12 (security S14): accept that RunPod's proxy and the GPU host can read prompts in plaintext, with P1's promise worded "not stored by the service" and a disclosure line in onboarding? Yes / no (then pick a provider with end-to-end TLS, e.g. option B/C). Recommend yes.
+- Gate 2 approval: reply "Design approved" once all of the above are answered.
 
-## Loop Signal: block - awaiting design decisions
+## Loop Signal: block - awaiting PRD v3 approval and design decisions

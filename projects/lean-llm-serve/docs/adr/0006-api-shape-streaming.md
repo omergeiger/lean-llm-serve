@@ -2,10 +2,10 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | confirm | API shape, streaming | 2026-11-20 | Answers OQ-6 (A), OQ-7 (A if cheap) |
+| Proposed | confirm | API shape, streaming | 2026-11-20 | Answers OQ-6 (A), OQ-7 (A if cheap); GQ-6 confirmed (Gate 2 answers round 1) |
 
-**Context:** OQ-6 fixes the OpenAI-compatible chat-completions shape; OQ-7 includes streaming only if cheap. llama-server (ADR-0001, CPU build too) streams SSE natively; the service passes chunks through and reads the final usage.
-**Serves:** FR-1 to FR-8, FR-33, NFR-4 (PRD v2). **Use cases:** DebatingAgents helps (at CPU speed, streamed turns are what keep it usable); TextAuditAI and EnglishUnseenTutorAgent neutral.
+**Context:** OQ-6 fixes the OpenAI-compatible chat-completions shape; OQ-7 includes streaming only if cheap. llama-server (ADR-0001) streams SSE natively; the service passes chunks through and reads the final usage. The gateway always streams from the remote engine, even for non-streaming clients, to stay under the provider proxy's 100 s limit (ADR-0001 A).
+**Serves:** FR-1 to FR-8, FR-33, NFR-4 (PRD v2). **Use cases:** DebatingAgents helps (speaker turns start under 1 s warm); TextAuditAI and EnglishUnseenTutorAgent neutral.
 
 | Option | Footprint | Monthly cost | Ops burden | Lock-in | Leanness /12 |
 |---|---|---|---|---|---|

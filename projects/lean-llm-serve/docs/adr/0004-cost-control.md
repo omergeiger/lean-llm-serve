@@ -1,53 +1,56 @@
-# ADR-0004: Cost meter, cap values and behavior at the cap
+# ADR-0004: External spend cap, in-service meter and behavior at the cap
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | cost-control mechanism, cap, warn threshold, behavior at cap | 2026-11-20 | pending (Gate 2 early answers: A1 at cap; $0 target, else $10 hard cap) |
+| Proposed | full | cost-control mechanism, cap, warn threshold, behavior at cap | 2026-11-20 | pending (Gate 2 answers round 1: GQ-4 not approved as worded - external pre-set cap, $20 if enough else up to $50, 10% overshoot allowed, A1 stays) |
 
 ## Context
-- Behavior at cap is decided: A1, refuse all generation (admin included) and stop the host. Target $0; otherwise $10/month covering everything.
-- On a VM, spend is driven by host uptime, not tokens. On the recommended $0 host (ADR-0001 A) expected spend is $0, so the meter mainly guards against the host being moved to a billed shape.
-- No cloud credentials or billing API on the host. NFR-8 (overshoot only by running requests) and NFR-10 (auto-restart) must not conflict.
+- The cap must be enforced by the provider or billing arrangement, set in advance; the service's own meter may stay as a second layer. Up to 10% over the cap is acceptable ($22 on $20).
+- Behavior at the cap stays A1: refuse all generation, admin included, and stop the billed host.
+- Research shows $20 is enough for the recommended stack (ADR-0001 A: $13.90 typical at 45 awake hours; $20 buys about 67 A5000 hours). Rates and sources: [design.md sections 6, 7, 13](../design.md).
 
 ## PRD Requirements Served
-FR-20, FR-22, FR-23, NFR-7, NFR-8, NFR-10 (PRD v2)
+FR-20, FR-22, FR-23, NFR-7, NFR-8, NFR-10 (PRD v2; US-3 wording in v3)
 
 ## Reference Use Cases Affected
-- All three: neutral below the cap; hurt at the cap (refused until next month or until the admin raises it). On option A the cap is never reached unless a billed rate is configured.
+- All three: neutral below the cap; hurt at the cap (refused until top-up or next month). At about $14 typical the cap is rarely reached.
 
 ## Options
+External mechanisms, ranked by how hard they stop spend:
+
 | Option | Footprint | Monthly cost (idle / typical) | Ops burden | Lock-in | Leanness /12 |
 |---|---|---|---|---|---|
-| A: In-service host-uptime meter, staged limits, A1 at cap | code only | $0 / $0 | low: rates set once | low | 12 |
-| B: Poll the provider billing API | +SDK, +credentials | $0 / $0 | med: billing lag | high | 7 |
-| C: Provider budget alert only | none | $0 / $0 | low | med | 10 (fails FR-22) |
+| E1: Fixed-price monthly plan | none | price = cap | none | low | 12 (only for always-on CPU, ADR-0001 D) |
+| E2: Prepaid credit, auto-pay off (RunPod) | none | $0 / $0 | low: monthly top-up by hand | med | 11 |
+| E3: Provider budget action stops the instance (AWS Budgets) | IAM role for Budgets, no running part | $0 / $0 | low | med | 10 |
+| E3-GCP: budget -> Pub/Sub -> function stops the VM | +1 function, +1 service account | $0 / $0 (free tier, unverified) | med | high | 7 |
+| E4: Budget alert, notify only | none | $0 / $0 | low | low | 12 (enforces nothing) |
+| L2: In-service meter (second layer, all options) | code only | $0 / $0 | low | low | 12 |
 
-- **A:** `estimate = COST_FIXED_MONTHLY_USD + host_uptime_h * COST_HOURLY_USD`, host uptime from boot time, persisted each minute. Stages: warn 70% (`budget_warn` in `/readyz`, figures in P0 report), P1 cutoff 85%, cap 100%.
-- **B:** exact but lagging, needs credentials and an SDK on the host. L1 0, L5 1.
-- **C:** notifies, enforces nothing. Kept as a runbook backstop with A.
+- **E1:** cannot exceed the plan price; no stop-on-idle GPU fits $50 as a fixed plan.
+- **E2:** RunPod stops all pods at $0 balance. Balance carries over, so the operator tops up to $20 on the 1st. At $0 the volume (weights only) may later be deleted.
+- **E3:** billing data refreshes at least daily; assuming 36 h lag, 36 h x $0.23 = $8.30, so trigger at $13 to stay under $22.
+- **E3-GCP:** no native stop; at $0.43/h a 36 h lag is $15, so the trigger would sit near $7.
+- **L2:** the gateway starts and stops the engine host, so awake time is exact: `fixed + awake_h x rate`. Warn 70%, P1 cutoff 85%, cap 100%.
 
-**Values per hosting option (details: [design.md section 7](../design.md)):**
-- **ADR-0001 A ($0):** `BUDGET_MONTHLY_USD=0`, rates 0. Cap reached = any positive estimate. Real guards: Oracle account kept Free Tier only (cannot be billed; second-hand, verify at sign-up) plus a provider budget alert.
-- **B or C:** cap $10, warn $7, P1 cutoff $8.50, rates set to the billed price.
+**Per option:** A: E2 $20 + L2 + E4. B: E3 at $13 + L2 + E4. C: L2 + E4 (E3-GCP needs approval). D: E1. Oracle gateway account kept Free Tier only (second-hand: cannot be billed).
 
-**At the cap (A1):** refuse new generation for P0 and P1 (`budget_cap_reached`, retry-after = next month); let running requests finish within `REQUEST_TIMEOUT_S` (the NFR-8 allowance); persist `cap_state`; run the host-power action (sentinel -> host poweroff).
-**Cap stop vs NFR-10:** a cap stop is deliberate, not a crash; restart policy covers crashes only. Booting with the cap still reached starts in capped mode (not ready, generation refused) and powers off after 15 min unless the admin runs `lls budget set <usd>` (stored in SQLite, no redeploy).
-**Host ceiling (S2):** a systemd max-uptime power-off only in the stop-on-idle option C; off on always-on hosts.
+**At the cap (A1, W4 form):** refuse all new generation (`budget_cap_reached`, retry-after = next month), let running requests finish within `REQUEST_TIMEOUT_S` (NFR-8), persist `cap_state`, terminate the GPU host. The $0 gateway stays up so callers get the FR-8 error, not a connection failure. If E2 trips first, the next wake fails and the gateway returns `budget_cap_reached`. Raise: top up, then `lls budget set <usd>`. **S2:** engine host terminated after 8 h awake.
+
+**Worst-case overshoot (A):** $0 over the loaded credit; Oracle $0. A gateway crash with the pod up burns at most the remaining credit.
 
 ## M2 Impact
 - Usage rows carry `session_id`, so an agent loop rolls up to one cost; a per-loop budget is a later check in the same stage function. Extension point: yes, keep the stage check as one function the scheduler calls.
 
 ## Recommendation
-Option A with A1, a $0 cap on the recommended free host ($10 on B or C), and a provider budget alert as backstop. It needs no credentials, cannot lag, and is the only option that stops spend itself.
-
-**Question:** Approve the in-service meter with A1, a $0 cap on the free host ($10 if a paid host is chosen) and warn 70% / P1 cutoff 85%?
+E2 with a $20 prepaid RunPod credit (auto-pay off) as the external cap, plus the L2 meter at $20 (warn 70%, P1 cutoff 85%) and a low-balance email. It is the hardest stop available for a GPU, needs no extra component or credential, and has $0 worst-case overshoot.
 
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
 |---|---|---|---|---|
-| S2 | security-engineer | Host max-uptime power-off; meter host uptime; idle reset by authenticated requests only | Accepted, adapted | Host uptime and auth-only idle reset adopted; ceiling only on stop-on-idle hosts, since on a $0 always-on host it removes service and saves nothing |
-| S6 | security-engineer | Minimal `/readyz` | Accepted, adapted | Ready/not-ready plus one `budget_warn` boolean, which FR-22 requires; no figures |
-| orch | orchestrator | Cap shutdown vs NFR-8/NFR-10 | Accepted | Drain running requests, capped boot mode with 15 min grace (above) |
+| S2 | security-engineer | Host max-uptime power-off; meter host uptime; idle reset by authenticated requests only | Accepted, adapted | Now enforced by the gateway on the remote engine host; awake time is exact because the gateway starts and stops it |
+| S6 | security-engineer | Minimal `/readyz` | Accepted, adapted | Ready/not-ready, `engine: asleep/waking/ready` and one `budget_warn` boolean; no figures |
+| orch | orchestrator | Cap shutdown vs NFR-8/NFR-10 | Accepted | Drain running requests; gateway stays up in capped mode, so no capped-boot loop is needed |
 
 ## Disputed - for Human Decision
 (none)

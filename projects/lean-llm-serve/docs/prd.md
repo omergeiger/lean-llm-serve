@@ -2,11 +2,11 @@
 
 | Version | Status | Date |
 |---|---|---|
-| v2 | Approved v2 | 2026-11-20 |
+| v3 | Awaiting approval | 2026-11-20 |
 
 ## 1. Objective
 
-The owner runs several personal LLM applications that all call a closed, hosted model API today. They want a small service, under their own control, that serves one open-weight LLM over HTTP from a single cloud host. The owner (admin) is the main user. Up to 10 invited people can also get access, and a two-tier priority queue makes sure admin requests always run first. The outcome for M1 is a service with few moving parts and a predictable bill. It authenticates every caller, speaks the OpenAI-compatible chat-completions API, orders requests by tier, enforces usage and cost limits, and returns reliable structured (JSON) output. That is enough for the three reference applications to run on it unchanged in shape. M2+ builds agentic application support on top of the same service. M1 must leave room for M2 without building any of it.
+The owner runs several personal LLM applications that all call a closed, hosted model API today. They want a small service, under their own control, that serves one open-weight LLM over HTTP from a small always-on gateway and a GPU engine host woken on demand. The owner (admin) is the main user. Up to 10 invited people can also get access, and a two-tier priority queue makes sure admin requests always run first. The outcome for M1 is a service with few moving parts and a predictable bill. It authenticates every caller, speaks the OpenAI-compatible chat-completions API, orders requests by tier, enforces usage and cost limits, and returns reliable structured (JSON) output. That is enough for the three reference applications to run on it unchanged in shape. M2+ builds agentic application support on top of the same service. M1 must leave room for M2 without building any of it.
 
 ## 2. Target Users and Personas
 
@@ -78,7 +78,7 @@ M1 is LLM serving only:
 5. Per-tier content retention: admin content kept 30 days, invited-user content never stored, metadata kept 30 days for all.
 6. Idle shutdown after a configurable number of minutes, with cold starts accepted.
 7. A mock engine so everything runs and is tested on a GPU-less Mac.
-8. Packaging and a runbook the human uses to deploy to one cloud host (agents never deploy).
+8. Packaging and a runbook the human uses to deploy to the gateway host and the engine host of the chosen providers (up to two) (agents never deploy).
 9. Docs: API reference, operator guide and onboarding guide for invited users.
 10. M2 extension points: the API reserves fields for tools and sessions, and refuses them clearly in M1. The tier model leaves room for a later third tier.
 
@@ -100,7 +100,7 @@ M1 is LLM serving only:
 
 - **US-1:** As the admin, I want my requests to run before any invited user's queued request so that my apps feel responsive even when invited users are active.
 - **US-2:** As the admin, I want to ask for JSON that matches a schema and get either valid JSON or a clear error so that my apps never parse broken output as a success.
-- **US-3:** As the admin, I want a hard monthly spend limit that the service enforces so that a runaway client or invited user cannot surprise me with a bill.
+- **US-3:** As the admin, I want a hard monthly spend limit, set in advance and enforced outside the service by the provider or the billing arrangement, with the service's own meter as a second layer, so that a runaway client, an invited user or a service fault cannot surprise me with a bill.
 - **US-4:** As the operator, I want to add, change the quotas of and revoke an invited user's key without redeploying so that sharing access is cheap and reversible.
 - **US-5:** As the operator, I want per-user usage (requests, tokens, compute time, queue wait) so that I can see who uses what and tune limits.
 - **US-6:** As the operator, I want to deploy and tear down the service from one runbook so that hosting stays a short, repeatable human step.
@@ -137,7 +137,7 @@ Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the des
 
 - **FR-13 (Must):** P0 requests always dispatch before any queued P1 request. No P1 request is ever promoted to P0 or started ahead of a queued P0 request. P0 requests run first-in, first-out among themselves. *Serves: all.*
 - **FR-14 (Must):** P1 requests start only when there is spare capacity: no P0 request is queued and an engine slot is free. Within P1, ordering may use aging (longer-waiting requests move ahead of newer ones) and fairness across keys, so that one invited key cannot starve the others. Aging never moves a request into or ahead of P0. *Serves: invited users.*
-- **FR-15 (Must):** Each tier has a configurable maximum queue depth and maximum queue wait. A P1 request arriving when the P1 queue is full is rejected immediately. A request that waits longer than its tier's maximum is removed and failed. Both cases return the matching error code with a retry-after hint. A delayed P1 request that starts within its wait limit gets a normal (late) response. Proposed starting defaults, to be refined by the architect: P0 max wait 45 s; P1 max wait 30 s and max depth 20. *Serves: all.*
+- **FR-15 (Must):** Each tier has a configurable maximum queue depth and maximum queue wait. A P1 request arriving when the P1 queue is full is rejected immediately. A request that waits longer than its tier's maximum is removed and failed. Both cases return the matching error code with a retry-after hint. A delayed P1 request that starts within its wait limit gets a normal (late) response. Defaults, as approved at Gate 2 (GQ-2): P0 max wait 300 s and max depth 20; P1 max wait 120 s and max depth 10. The P0 wait also covers an engine cold start (FR-27). On the recommended GPU engine host there are 4 engine slots, of which P1 may hold at most 3 (one kept free for P0); the slot count is a deployment setting and its value of 4 is confirmed with the hosting decision at Gate 2. *Serves: all.*
 - **FR-16 (Must):** If a client disconnects or cancels, its queued request is removed from the queue. A running request is stopped wherever the engine allows it. Either way, the capacity is released. *Serves: all; cost control.*
 - **FR-17 (Must):** A configurable maximum total time applies to each request. A client may set a shorter one, but never a longer one. *Serves: TextAuditAI (60 s budget), all.*
 - **FR-18 (Must):** A running request is never preempted (killed or paused) in M1. Priority affects only which queued request starts next. *Serves: all.*
@@ -147,7 +147,7 @@ Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the des
 
 - **FR-20 (Must):** For each key, the service records the request count, input and output tokens, queue wait time and generation time. Outcomes are recorded too, including rejections by reason. These counters survive a service restart. *Serves: admin.*
 - **FR-21 (Must):** Per-key quotas are enforced: requests per minute and tokens per day. Defaults for invited keys are 10 requests per minute and 100,000 tokens per day. Admin keys have no per-key quota by default. Every limit is configurable globally per tier and per key. A request over quota is rejected with the quota error and the time the quota resets. *Serves: invited users, admin.*
-- **FR-22 (Must):** A global cost guard tracks estimated spend (including idle hosting time) for the current month against a configurable monthly cap and warn threshold. When the warn threshold is crossed, a status appears in the usage report and the readiness response. When the cap is reached, the service applies the configured behavior-at-cap. The cap value, warn threshold and behavior-at-cap are proposed by the architect in the hosting and cost ADR and approved by the human at Gate 2. Whatever is chosen must not refuse admin requests while still serving invited ones. *Serves: admin.*
+- **FR-22 (Must):** Spend is limited in two layers. **Layer 1 (external cap):** a monthly hard cap of $20 is set in advance outside the service, enforced by the provider or the billing arrangement (for example prepaid credit with auto-pay off, or a provider action that stops the billed host). The cap value is configurable up to a ceiling of $50/month, and overshoot past the configured cap must stay within 10% (for example $22 on $20); the deployment's worst-case overshoot is stated in the cost ADR. **Layer 2 (service meter):** the service tracks estimated spend for the current month (including idle hosting and engine-awake time) against the same cap, with a warn threshold at 70% and an invited-user (P1) cutoff at 85%, both configurable. At the warn threshold, a status appears in the usage report and the readiness response. At the P1 cutoff, P1 requests are refused with the budget error and P0 continues. At 100% (behavior A1), the service refuses all new generation, admin included, with the budget error and a retry-after hint, lets running requests finish within their limits and releases the billed engine host. Whether the always-up, $0 gateway stays up at the cap to return that error (instead of callers seeing connection failures) is **pending the human's decision GQ-9**; this PRD does not assume it. In no case are admin requests refused while invited ones are served. *Serves: admin.*
 - **FR-23 (Must):** The operator can get a usage report per key and in total, for a chosen day or month, as JSON, including the current cost estimate and both thresholds. *Serves: admin.*
 
 **Data retention**
@@ -158,11 +158,11 @@ Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the des
 **Operations**
 
 - **FR-26 (Must):** A liveness endpoint reports that the process is up. A readiness endpoint reports whether the model is loaded and the service can take work. While the model is loading, generation requests either wait in the queue (within the queue-wait limit) or get the model-warming error with a retry-after hint. No queued request is silently dropped. *Serves: all.*
-- **FR-27 (Must):** After a configurable number of idle minutes (N), the service releases its billed compute (the model host stops or scales to zero). The next request starts it again without operator action, and that request either completes within its limits or gets the model-warming error with a retry-after hint. N defaults to a value suited to the chosen hosting platform. If the chosen platform makes always-on cheap, the operator may disable idle shutdown by configuration. *Serves: admin, operator.*
+- **FR-27 (Must):** After a configurable number of idle minutes (N, default 15), the service releases the billed engine host (it is stopped or terminated). The gateway stays up, so the next request starts the engine host again without operator action; requests that arrive while it wakes either wait in the queue (within their tier's queue-wait limit) and then complete, or get the model-warming error with a retry-after hint. The engine host is also released after a configurable maximum awake time (default 8 hours), even if it is busy, after running requests finish within their limits. If the chosen platform makes always-on cheap, the operator may disable idle shutdown by configuration. *Serves: admin, operator.*
 - **FR-28 (Must):** All configuration (model choice, limits, tiers, quotas, retention, budget, idle minutes, model cache path, ports) is set through environment variables or a config file referenced by one. Every variable is listed in a committed `.env.example` with placeholder values. No secret is committed. *Serves: operator.*
 - **FR-29 (Must):** The service can run with a mock engine that needs no GPU and no model weights. The full automated test suite, including priority-ordering, quota and retention tests, passes on a GPU-less Mac with it. *Serves: development.*
 - **FR-30 (Must):** Model weights are never stored in the repository. Their cache location is configurable, and by default it is the engine's standard cache or `~/.cache/lean-llm-serve/models/`. *Serves: operator.*
-- **FR-31 (Must):** The repository has the packaging needed to run the service on one cloud host of the chosen provider. It also has a human-run deploy and teardown runbook, `deploy/RUNBOOK.md`, that names every step that creates or bills cloud resources. Agents never run those steps. *Serves: operator.*
+- **FR-31 (Must):** The repository has the packaging needed to run the service on the gateway host and the engine host of the chosen providers (up to two). It also has a human-run deploy and teardown runbook, `deploy/RUNBOOK.md`, that names every step that creates or bills cloud resources. Agents never run those steps. *Serves: operator.*
 - **FR-32 (Must):** User-facing docs cover the API reference (every endpoint, field and error code), an operator guide (configuration, keys, limits, retention, idle shutdown, usage, budget) and an invited-user onboarding guide (including the retention promise and busy-service behavior). *Serves: all personas.*
 
 **M2 extension points (reserved, not implemented)**
@@ -178,10 +178,10 @@ Latency targets apply to a warm service on the chosen hosting, measured at the s
 - **NFR-3 Throughput floor:** on the chosen deployment, warm, a single request generates at least 30 output tokens per second. With the chosen model this lets a TextAuditAI-shaped request (about 1,600 input tokens, 1,500 output tokens, schema-constrained) finish in 60 s or less at p95 when no other P0 work is queued.
 - **NFR-4 Interactive responsiveness:** warm, a DebatingAgents-shaped moderator decision (JSON, 256 output tokens max) finishes in 10 s or less at p95. If streaming is in scope, time to first token for a P0 request with no P0 queue is 2 s or less at p95.
 - **NFR-5 Concurrency:** the service handles at least 4 simultaneous in-flight requests (if the engine supports batching) and accepts at least 100 queued requests without errors or memory growth over 10 minutes of sustained load. Measured with the mock engine.
-- **NFR-6 Cold start:** the first request after idle shutdown either finishes within the cold-start limit stated in the hosting ADR (approved at Gate 2) or receives the model-warming error with a retry-after hint. It never hangs past its timeout.
-- **NFR-7 Idle cost:** monthly cost when no requests are made stays at or below the idle-cost target in the approved hosting and cost ADR.
-- **NFR-8 Active cost:** monthly spend never goes past the approved hard cap by more than the cost of the requests already running when the cap was reached.
-- **NFR-9 Footprint:** the M1 deployment runs on one host with no more than two long-running processes or containers (the service and the inference engine) plus at most one embedded or file-based store, which holds keys, usage, metadata and P0 content. No other services. If idle shutdown needs a small always-on wake component, it counts toward this limit and needs a one-line reason in an ADR.
+- **NFR-6 Cold start:** the engine host is ready to generate within 5 minutes of the wake being triggered. The first request after idle shutdown either finishes within its limits or receives the model-warming error with a retry-after hint. It never hangs past its timeout.
+- **NFR-7 Idle cost:** monthly cost when no requests are made (gateway up, engine host released) stays at or below $2.
+- **NFR-8 Active cost:** monthly spend never goes past the external cap (FR-22 layer 1, within its approved overshoot margin). The service's own estimate stops new generation no later than the point where it reaches the cap, plus the cost of the requests already running at that moment.
+- **NFR-9 Footprint:** the M1 deployment runs on an always-on gateway host (the service plus the one embedded or file-based store, which holds keys, usage, metadata and P0 content) and an on-demand engine host (the inference engine only). Each host runs at most one long-running process or container, besides a one-shot certificate-renewal job on the gateway. No other services. The gateway is the wake component for the engine host; its reason is recorded in the hosting ADR.
 - **NFR-10 Availability:** there is no uptime SLA in M1. After a crash, the service restarts automatically within 2 minutes. Requests that were queued or running when it crashed fail with a retriable error and are not silently lost. Usage counters lose at most the last 60 seconds of data.
 - **NFR-11 Scale headroom:** with 100 keys configured, the mock-engine tests for auth, quotas, priority and NFR-1 overhead pass without code changes.
 - **NFR-12 Local test time:** the full automated test suite runs on a GPU-less Mac with the mock engine in 5 minutes or less, without network access to model hubs or cloud APIs.
@@ -207,10 +207,10 @@ Latency targets apply to a warm service on the chosen hosting, measured at the s
 
 **Cost limits as product rules.**
 
-1. There is a monthly budget with a warn threshold and a hard cap. The dollar values and the behavior at the cap are not set in this PRD: the architect proposes them, with cost estimates per hosting option, in the hosting and cost ADR for the human's approval at Gate 2.
-2. When the warn threshold is crossed, the operator sees a status in the usage report and the readiness response. Service is unchanged.
-3. Whatever behavior-at-cap is approved, invited users are cut off no later than admin users are.
-4. Hosting costs while idle count toward the budget. Idle shutdown after N configurable minutes is the default policy; always-on is acceptable if the chosen platform makes it cheap.
+1. The monthly hard cap is $20, set in advance outside the service and enforced by the provider or the billing arrangement (external cap). It can be raised by configuration and billing setup to at most $50. Overshoot of up to 10% past the configured cap is accepted. Paid items other than compute need the admin's explicit approval.
+2. The service's own meter is a second layer against the same cap. At 70% (warn), the operator sees a status in the usage report and the readiness response; service is unchanged. At 85%, invited users (P1) are cut off; admin (P0) continues.
+3. At 100% (A1), all new generation is refused, admin included, running requests finish, and the billed engine host is released. Whether the $0 gateway stays up to return the budget error is pending the human's decision GQ-9. Invited users are always cut off no later than admin users.
+4. Hosting costs while idle count toward the budget (idle-cost target $2/month, NFR-7). The engine host is released after 15 idle minutes by default and after at most 8 hours awake; the gateway stays up. Always-on is acceptable if the chosen platform makes it cheap.
 
 **Data policy.** Prompts and completions are handled only to serve the request. Admin (P0) content is stored 30 days for debugging. Invited-user (P1) content is never stored. Metadata is kept 30 days for all tiers. All retention periods are configurable per tier.
 
@@ -228,7 +228,7 @@ Latency targets apply to a warm service on the chosen hosting, measured at the s
 
 ### M1 - LLM serving (in scope for this PRD)
 
-Everything in sections 4 and 7: OpenAI-compatible chat-completions serving of one open-weight model with schema-constrained JSON, a two-tier priority queue (admin first, invited users on spare capacity), hand-issued keys with quotas, per-tier retention, a global cost guard, idle shutdown, usage reporting, a mock engine, packaging and a runbook for one host, and docs. Built only after this PRD is approved (Gate 1) and the design is approved (Gate 2).
+Everything in sections 4 and 7: OpenAI-compatible chat-completions serving of one open-weight model with schema-constrained JSON, a two-tier priority queue (admin first, invited users on spare capacity), hand-issued keys with quotas, per-tier retention, an external spend cap with an in-service meter, idle shutdown of the engine host, usage reporting, a mock engine, packaging and a runbook for the gateway and engine hosts, and docs. Built only after this PRD is approved (Gate 1) and the design is approved (Gate 2).
 
 ### M2+ - Agentic application support (direction, not requirements)
 
@@ -257,11 +257,13 @@ This list is direction only. None of it is built until the human approves an M2 
 - **A-1:** The owner is the admin and the operator, and the only person who issues keys.
 - **A-2:** Invited users are at most 10 people the admin knows personally at launch, growing to 100 at most. They are trusted to some degree, not anonymous members of the public.
 - **A-3:** The workloads are English text. Prompts are a few thousand tokens at most, and outputs are about 1,500 tokens at most.
-- **A-4:** One host (GPU, or CPU if the chosen model is small enough) in one region, running one general model, is enough for the expected load.
-- **A-5:** The hosting provider, inference engine, the specific model, the language and stack, the cost cap values and behavior-at-cap, and the idle N default are chosen by the human at Gate 2 from architect ADRs. This PRD constrains them only through the requirements above.
+- **A-4:** One GPU engine host, woken on demand, behind one always-on gateway host, running one general model, is enough for the expected load. The two hosts may be at up to two providers.
+- **A-5:** The hosting providers, inference engine, the specific model, the language and stack and the external cap mechanism are chosen by the human at Gate 2 from architect ADRs. This PRD constrains them only through the requirements above. The cap value ($20), overshoot margin (10%), behavior at cap (A1), idle N (15 min), maximum awake time (8 h), cold-start limit (5 min) and idle-cost target ($2) come from the human's Gate 2 answers and the proposed ADRs, and are fixed here as product rules.
 - **A-6:** An open-weight model that fits the budget can produce TextAuditAI-quality edits. SM-2 tests this. If it fails, model choice or budget will be revisited.
 - **A-7:** Moving any reference app to this service happens outside this project.
-- **A-8:** Cold starts of several minutes after idle shutdown are acceptable to the admin.
+- **A-8:** Cold starts of several minutes (up to the NFR-6 limit) after idle shutdown are acceptable to the admin.
+- **A-9:** No domain name is needed. HTTPS uses a certificate issued for the gateway's public IP address (approved at Gate 2, GQ-3). This closes the v2 DNS prerequisite (R-A-4).
+- **A-10:** NFR-3 and NFR-4 are expected to be met warm on the recommended engine host (estimate from second-hand benchmarks, unverified until measured at first deploy). If measurement shows a gap, a PRD change request is raised.
 
 ## 13. Open Questions
 
@@ -278,16 +280,25 @@ No product-level questions are open. OQ-1 to OQ-10 were answered by the human at
 - **OQ-9 (closed):** One general model. -> FR-6, section 4.
 - **OQ-10 (closed):** Idle shutdown after N configurable minutes, cold starts accepted; always-on acceptable if cheap on the chosen platform. -> FR-27, NFR-6, NFR-7.
 
-Hand-offs to the architect for Gate 2 (decided by the human there, not in this PRD): hosting provider, inference engine (and so whether streaming is in M1), the specific model, language and stack, monthly cap, warn threshold and behavior-at-cap with cost estimates per hosting option, idle N default and expected cold-start time, how the service wakes on request after idle shutdown, and final queue thresholds (FR-15 proposed defaults).
+Hand-offs to the architect for Gate 2 (decided by the human there, not in this PRD): hosting providers, inference engine, the specific model and the external cap mechanism. Already settled at Gate 2 round 1 and folded into v3: monthly cap and overshoot, queue waits and depths (GQ-2), TLS without a domain (GQ-3), language and stack (GQ-5), streaming in M1 (GQ-6), tiers and retention (GQ-7), wake behavior (W4).
+
+PRD change requests from Design:
+
+- **CR-1 (FR-27, closed):** resolved by wake option W4 (always-on gateway, engine host woken on demand) without changing FR-27's intent; FR-27 reworded in v3. R-A-1 and R-A-2 no longer apply because the gateway stays up while the engine host is released.
+- **CR-2 (NFR-3, NFR-4, closed):** closed by the budget raise (GQ-1, CR-2 answer c). The recommended option A meets NFR-3 and NFR-4 warm by estimate; unverified until measured at first deploy (A-10). No requirement changed.
+
+Pending Gate 2 decision that v3 text depends on (not a new product question; listed so the dependency is visible):
+
+- **GQ-9 (FR-22, section 9 rule 3):** at the cap, does the $0 gateway stay up and return the budget error while refusing all generation? Candidates: (a) yes, gateway stays up, engine host released, every generation request gets `budget_cap_reached` with retry-after (architect's proposal); (b) both hosts stop, callers see connection failures until the operator restarts next month (literal A1). PM recommendation: (a). It costs $0, keeps A1's "refuse all, admin included", and gives callers the documented error that FR-8 already requires. If the human picks (b), FR-22 and section 9 rule 3 change to match, with no other edits.
 
 ## 14. Review Log
 
 | ID | Reviewer | PRD version | Comment (short) | Decision | Reason |
 |---|---|---|---|---|---|
-| R-A-1 | architect | v2 | FR-27 wake-on-request cannot be met on a plain VM without an always-on wake component; proposes operator wake by hand or schedule, connection errors while stopped, about 4 min cold start, in-memory queue lost at shutdown (change request CR-1). | Pending human decision | Changes the scope of approved FR-27 (D4); goes to the human as CR-1. If approved, folded into v3. |
-| R-A-2 | architect | v2 | FR-26 and FR-8 "model warming" error cannot be returned while the host is stopped. | Pending human decision | Same root cause as R-A-1; covered by CR-1. |
+| R-A-1 | architect | v2 | FR-27 wake-on-request cannot be met on a plain VM without an always-on wake component; proposes operator wake by hand or schedule, connection errors while stopped, about 4 min cold start, in-memory queue lost at shutdown (change request CR-1). | Closed (v3) | Human chose W4 (Gate 2 round 1); the always-on gateway wakes the engine host, so FR-27's intent holds; reworded in v3 FR-27 and NFR-9. |
+| R-A-2 | architect | v2 | FR-26 and FR-8 "model warming" error cannot be returned while the host is stopped. | Closed (v3) | Same root cause as R-A-1; with W4 the gateway is always up and returns the error. |
 | R-A-3 | architect | v2 | Interpretations: per-key cost is an allocation when spend is driven by awake time (FR-22, FR-23); streaming together with a JSON schema is rejected in M1 (FR-3, FR-5). | Accepted | Both fit the PRD's intent (FR-3 forbids a success with invalid JSON; FR-5 is Should); recorded in the design, no PRD change. |
-| R-A-4 | architect | v2 | HTTPS needs an operator-owned DNS name pointing at the host. | Accepted, deferred to v3 | A deployment prerequisite, not a scope change, but v2 is approved and cannot be edited in place; add it as an Assumption in v3 together with CR-1, and the runbook states it meanwhile. |
+| R-A-4 | architect | v2 | HTTPS needs an operator-owned DNS name pointing at the host. | Closed (v3) | Superseded: the human approved TLS T1 (IP-address certificate, GQ-3), so no domain is needed; recorded as A-9. |
 | R-A-5 | architect | v2 | Status header still said "Awaiting approval" after the human approved v2. | Accepted | Header set to Approved v2; administrative, no content change. |
 
 ## 15. Disputed - for Human Decision
@@ -295,6 +306,19 @@ Hand-offs to the architect for Gate 2 (decided by the human there, not in this P
 (none)
 
 ## 16. Changelog
+
+- **v3 - 2026-11-20 -** Post-approval revision from the human's Gate 2 answers round 1 and the architect's PRD v3 request (design.md section 10). Needs Gate 1 approval again (D4). Zero review rounds before submission; reviewers may get 1 round on the changed sections. Everything else is v2's approved text. Changes, each with its trigger:
+  1. NFR-9: one host replaced by an always-on gateway host (service and store) plus an on-demand engine host (engine only), one long-running process or container each plus a one-shot certificate job; the gateway is the wake component. Trigger: CR-1 answer, W4 preferred.
+  2. FR-27: engine host released after N idle minutes (default 15) while the gateway stays up; requests during wake queue or get model-warming; new maximum awake time (default 8 h). Trigger: CR-1 answer (W4) and GQ-1 follow-up (GPU that stops when idle).
+  3. FR-31, section 4 item 8, and the matching wording in section 1 and the section 11 M1 summary: two hosts at up to two providers. Trigger: W4 and GQ-1 (explore several providers).
+  4. A-4: split setup (one GPU engine host behind one always-on gateway). Trigger: W4.
+  5. NFR-6 cold-start limit 5 min; NFR-7 idle cost at or below $2/month. Trigger: GQ-1 (stop-on-idle GPU) with values from the proposed ADR-0001/0004.
+  6. US-3, FR-22 and section 9 cost rules: external pre-set cap of $20/month (ceiling $50, up to 10% overshoot accepted); service meter as second layer (warn 70%, P1 cutoff 85%); A1 at the cap with the engine host released; whether the gateway stays up at the cap is pending GQ-9. Trigger: GQ-4 answer and cap-precision follow-up; earlier A1 answer.
+  7. NFR-8: reworded around the external cap. Trigger: GQ-4.
+  8. FR-15: approved queue defaults recorded (P0 wait 300 s, depth 20; P1 wait 120 s, depth 10; 4 slots with P1 at most 3 on the GPU host, slot count confirmed at Gate 2). Trigger: GQ-2 approval and slot revision for the new host.
+  9. A-9 added: no domain needed (IP-address certificate); R-A-4 closed. Trigger: GQ-3 approval and domain-check deferral.
+  10. A-10 added and section 13 updated: CR-2 closed by the budget raise (option A meets NFR-3/NFR-4 warm, estimate, unverified until measured); CR-1 closed by W4 (R-A-1, R-A-2 closed). Trigger: CR-2 answer (c) and W4.
+  11. A-5 and section 13 hand-offs updated to list what Gate 2 round 1 already settled. Administrative.
 
 - **v2 - 2026-11-20 -** Folds in the human's Gate 1 round 1 answers (v1 not approved) and closes OQ-1 to OQ-10. Changes: invited users capped at 10 by configuration, raisable to 100 (FR-12, NFR-11). Tiers reduced to two, fixed by key: P0 admin and P1 invited; P2 batch and per-request tier choice removed; reserved room for a later open-link tier (FR-10, FR-19). Starvation rule: aging and fairness within P1 only, nothing ahead of P0 (FR-13, FR-14). Invited-key quota defaults set (FR-21). P1 served on spare capacity, otherwise delayed or rejected with retry-after, with proposed queue thresholds (FR-15). Budget values and behavior-at-cap handed to the architect's hosting and cost ADR (FR-22, section 9). API fixed to OpenAI-compatible chat-completions (FR-1 to FR-8). Streaming conditional on the engine (FR-5). Per-tier retention added (FR-24, FR-25, SM-7). One general model. Idle shutdown with cold starts added (FR-27, NFR-6). EnglishUnseenTutorAgent moved to P0 since all reference apps use admin keys. Requirements renumbered (FR-1 to FR-33, NFR-1 to NFR-13). No review round on v2 before the gate, per the human's instruction.
 - **v1 - 2026-11-20 -** First draft. Defines the M1 scope (authenticated serving of open-weight models, priority queue, quotas, cost guard, mock engine, runbook and docs) and the M2+ direction. Workloads are summarized from the three reference use cases. Product-level open questions OQ-1 to OQ-10 are proposed.

@@ -2,7 +2,7 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | language/stack, runtime dependency list | 2026-11-20 | pending |
+| Proposed | full | language/stack, runtime dependency list | 2026-11-20 | GQ-5 approved (Gate 2 answers round 1); host change adds no dependency |
 
 ## Context
 - The service is an async gateway: auth, queue, SQLite, HTTP streaming to the engine. Every runtime dependency needs a one-line reason (D3).
@@ -23,7 +23,7 @@ FR-1, FR-3, FR-5, FR-28, FR-29, NFR-1, NFR-5, NFR-9, NFR-12 (PRD v2)
 | B: Go, stdlib `net/http` + pure-Go SQLite + JSON Schema lib | image about 25 MB | $0 / $0 | low | low | 12 |
 | C: TypeScript on Node 22, Fastify + better-sqlite3 + ajv | image about 200 MB | $0 / $0 | med: native addon on arm64 | low | 10 |
 
-- **A:** 4 runtime dependencies; stdlib `asyncio`, `sqlite3`, `tomllib`, `secrets`, `ssl`. L3 1 (Python base image). Memory use (about 60-100 MB) is small next to the 5 GB model in 12 GB RAM.
+- **A:** 4 runtime dependencies; stdlib `asyncio`, `sqlite3`, `tomllib`, `secrets`, `ssl`. L3 1 (Python base image). Memory use (about 60-100 MB) fits a 1 OCPU / 2 GB gateway VM.
 - **B:** smallest artifact; thinner M2 agent and MCP ecosystem, slower iteration. **C:** more transitive dependencies; native SQLite addon needs a toolchain. L1 1, L3 1. FastAPI (variant of A) rejected: adds pydantic for one convenience.
 
 **Runtime dependencies (option A):**
@@ -32,7 +32,9 @@ FR-1, FR-3, FR-5, FR-28, FR-29, NFR-1, NFR-5, NFR-9, NFR-12 (PRD v2)
 - `httpx` - async streaming client with cancellation for the engine adapter; `MockTransport` tests it with no second process.
 - `jsonschema` - validates structured output against the caller's schema (FR-3); no stdlib equivalent.
 
-**Deploy-only images (not service dependencies):** `llama.cpp` server CPU arm64 image - the engine (ADR-0001); `certbot` one-shot image - issues and renews the IP certificate, exits after each run (ADR-0003). Both pinned by digest. Dev-only: `pytest`.
+**Deploy-only images (not service dependencies):** `llama.cpp` server CUDA image - the engine on the GPU host (ADR-0001 A/B/C; CPU build for D); `certbot` one-shot image - issues and renews the IP certificate on the gateway, exits after each run (ADR-0003). Both pinned by digest. Dev-only: `pytest`.
+
+**Gateway/engine split (ADR-0001 W4) adds no dependency:** the RunPod REST calls use `httpx`; option B's AWS request signing (SigV4) would be about 60 lines of stdlib `hmac`/`hashlib`, not `boto3`. The gateway image stays arm64-capable for the Oracle A1 host.
 
 ## M2 Impact
 - Eases M2: the MCP Python SDK and most agent tooling are Python-first, and the in-process scheduler can be called directly by an agent runtime. Extension point: none extra.

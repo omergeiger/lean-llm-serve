@@ -2,7 +2,7 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | confirm | priority tiers, data retention | 2026-11-20 | Answers OQ-2, OQ-3, OQ-4, OQ-8 |
+| Proposed | confirm | priority tiers, data retention | 2026-11-20 | Answers OQ-2, OQ-3, OQ-4, OQ-8; GQ-7 confirmed (Gate 2 answers round 1) |
 
 **Context:** two tiers by key (P0 admin, P1 invited, up to 10 users, 100 by config), aging within P1 only; P1 defaults 10 req/min and 100k tokens/day; retention P0 content 30 d, P1 never, metadata 30 d.
 **Serves:** FR-10, FR-19, FR-21, FR-24, FR-25, SM-7 (PRD v2). **Use cases:** all three are P0 and keep content 30 d for debugging (helps).

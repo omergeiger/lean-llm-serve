@@ -2,11 +2,11 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | queue/scheduling mechanism, queue thresholds | 2026-11-20 | pending (OQ-2, OQ-3, OQ-5 applied) |
+| Proposed | full | queue/scheduling mechanism, queue thresholds | 2026-11-20 | GQ-2 approved (Gate 2 answers round 1): option B, 2 slots, P0 300 s, P1 120 s; slot count revised below for the new host |
 
 ## Context
 - P0 always first, FIFO; P1 only on spare capacity; aging and fairness only within P1, never ahead of P0 (OQ-2, OQ-3, OQ-5). No preemption (FR-18).
-- Recommended CPU host (ADR-0001 A) makes one request take minutes, so thresholds are set per deploy profile.
+- The recommended host is now a 24 GB GPU woken on demand (ADR-0001 A), so the slot count rises and the queue also absorbs the cold start.
 - Must be testable on a Mac with the mock (FR-29) and callable in-process for M2.
 
 ## PRD Requirements Served
@@ -30,16 +30,16 @@ FR-13, FR-14, FR-15, FR-16, FR-17, FR-18, FR-19, FR-26, NFR-1, NFR-2, NFR-5, NFR
 - **C:** ties us to vLLM (poor CPU fit), no per-key fairness, untestable with the mock. L1 1, L5 1, L6 1.
 - **D:** a broker for at most about 100 in-memory items. Ban list. L1 0, L2 0.
 
-**Proposed thresholds (CPU profile; GPU profile in [design.md section 3](../design.md)):** P0 depth 20, wait 300 s; P1 depth 10, wait 120 s; slots 2, P1 slots 1, 1 in-flight per P1 key; request timeout 600 s (client may lower). **Warm-up (fixed):** P1 gets `model_warming` + retry-after; P0 queues, and a P0 wait that expires while still warming returns `model_warming`, not `queue_wait_timeout`.
+**Thresholds (GPU profile, ADR-0001 A; other profiles in [design.md section 3](../design.md)):** slots **4** (changed from the approved 2: the A5000 holds 4 x 8k context with q8_0 KV cache next to the 18.6 GB model), P1 max slots 3 (one reserved for P0), 1 in-flight per P1 key; waits unchanged as approved: P0 depth 20, wait 300 s; P1 depth 10, wait 120 s; request timeout 120 s (client may lower). P0's 300 s wait covers the 1.5-4 min cold start. **Warm-up and asleep:** a request arriving while the engine host is asleep triggers a wake; P1 gets `model_warming` + retry-after; P0 queues, and a P0 wait that expires while still warming returns `model_warming`, not `queue_wait_timeout`. On ADR-0001 B (T4, 8B model) the value stays 2.
 
 ## M2 Impact
 - Scheduler is a plain async `submit(job, identity, session_id)`; an M2 agent runtime calls it in-process. Extension point: yes, keep this interface.
 - A lower open-link tier is a config row.
 
 ## Recommendation
-Option B with the CPU-profile thresholds. About 50 extra lines buy immediate P0 starts (NFR-2) and fair sharing among invited users, with no new dependency or process; on 2 slots the reserved P0 slot matters even more.
+Option B (approved) with 4 slots on the recommended GPU host and the approved waits. About 50 extra lines buy immediate P0 starts (NFR-2) and fair sharing among invited users, with no new dependency or process.
 
-**Question:** Approve option B (in-process queue with reserved P0 slot and per-key P1 fairness) and the CPU-profile thresholds?
+**Question:** Confirm 4 slots (P1 at most 3) on the GPU host, with waits unchanged?
 
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
