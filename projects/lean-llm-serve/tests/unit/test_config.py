@@ -22,7 +22,7 @@ def test_settings_are_frozen():
     with pytest.raises(AttributeError):
         s.engine_slots = 9
     with pytest.raises(AttributeError):
-        s.nonexistent
+        _ = s.nonexistent
 
 
 def test_empty_value_means_default():
@@ -149,3 +149,11 @@ def test_max_invited_keys_default_and_bounds():
 def test_token_limits_must_fit_the_context():
     with pytest.raises(ConfigError, match="P1_MAX_INPUT_TOKENS"):
         make_settings(P1_MAX_INPUT_TOKENS="8000")
+
+
+def test_static_engine_key_over_plain_http_to_a_remote_host_warns():
+    base = {"ENGINE_HOST": "static", "ENGINE_API_KEY_FILE": "/x/key"}
+    remote = make_settings(**base, ENGINE_URL="http://10.0.0.5:8080")
+    assert any("unencrypted" in w for w in remote.warnings)
+    assert not any("unencrypted" in w for w in make_settings(**base, ENGINE_URL="http://127.0.0.1:8080").warnings)
+    assert not any("unencrypted" in w for w in make_settings(**base, ENGINE_URL="https://e.example").warnings)

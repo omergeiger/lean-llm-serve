@@ -149,7 +149,8 @@ class KeyStore:
 
     def list(self) -> list[dict[str, Any]]:
         rows = self.db.execute(
-            "SELECT id, name, tier, prefix, req_per_min, tokens_per_day, created_at, revoked_at FROM keys ORDER BY created_at, name"
+            "SELECT id, name, tier, prefix, req_per_min, tokens_per_day, created_at, revoked_at "
+            "FROM keys ORDER BY created_at, name"
         ).fetchall()
         return [dict(r) for r in rows]
 

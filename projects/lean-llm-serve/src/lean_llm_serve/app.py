@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import os
+from collections.abc import AsyncIterator
+from typing import Any
 
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -12,13 +16,17 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .api.chat import chat_completions
-from .api.health import healthz
+from .api.health import healthz, readyz
 from .api.models import list_models
 from .auth import KeyStore
 from .clock import Clock, RealClock
-from .config import ConfigError, Settings
+from .config import ConfigError, Settings, read_secret_file
 from .engine.base import Engine
+from .engine.llamacpp import LlamaCppEngine
 from .engine.mock import MockEngine
+from .enginehost.lifecycle import HostConfig, HostController
+from .enginehost.runpod import RunPodHost
+from .enginehost.static import StaticHost
 from .errors import ApiError
 from .guard import FailedAuthThrottle
 from .limits import Limits
@@ -54,12 +62,43 @@ def database_path(settings: Settings) -> str:
     return os.path.join(os.path.expanduser(settings.data_dir), "lls.db")
 
 
+def build_engine_and_host(settings: Settings, clock: Clock) -> tuple[Engine, Any]:
+    """Engine adapter plus the host that powers it, from ENGINE_HOST (mock | static | runpod)."""
+    if settings.engine_host == "mock":
+        engine = MockEngine(
+            clock=clock,
+            tokens_per_s=settings.mock_tokens_per_s,
+            first_token_delay_s=settings.mock_first_token_delay_s,
+        )
+        return engine, StaticHost(engine)
+    if settings.engine_host == "static":
+        key = read_secret_file(settings.engine_api_key_file, "ENGINE_API_KEY_FILE") if settings.engine_api_key_file else ""
+        llama = LlamaCppEngine(base_url=settings.engine_url, api_key=key, clock=clock)
+        return llama, StaticHost(llama)
+    missing = [
+        v for v in ("RUNPOD_API_KEY_FILE", "RUNPOD_NETWORK_VOLUME_ID", "ENGINE_IMAGE") if not getattr(settings, v.lower())
+    ]
+    if missing:
+        raise ConfigError([f"{v}: required when ENGINE_HOST=runpod" for v in missing])
+    llama = LlamaCppEngine(clock=clock)  # unbound until a wake succeeds
+    runpod = RunPodHost(
+        read_secret_file(settings.runpod_api_key_file, "RUNPOD_API_KEY_FILE"),
+        image=settings.engine_image,
+        network_volume_id=settings.runpod_network_volume_id,
+        gpu_types=settings.engine_gpu_types,
+        extra_env={"MODEL_SHA256": settings.model_sha256, "MODEL_HF_REPO": settings.model_hf_repo,
+                   "MODEL_FILE": settings.model_file},
+    )
+    return llama, HostController(runpod, llama, clock, HostConfig.from_settings(settings))
+
+
 def create_app(
     settings: Settings,
     *,
     engine: Engine | None = None,
     clock: Clock | None = None,
     store: Store | None = None,
+    host: Any = None,
 ) -> Starlette:
     if settings.auth_mode == "test" and not settings.test_mode:  # config already refuses; belt and braces
         raise ConfigError(["AUTH_MODE=test is only allowed when LLS_TEST_MODE=1"])
@@ -68,19 +107,41 @@ def create_app(
         # The test resolver has no keys, so its quota counters live in memory; real deployments use the file.
         store = Store.open(":memory:" if settings.auth_mode == "test" else database_path(settings))
     if engine is None:
-        if settings.engine_host != "mock":
-            raise ConfigError([f"ENGINE_HOST={settings.engine_host} is not implemented yet (build steps 4-6)"])
-        engine = MockEngine(
-            clock=clock,
-            tokens_per_s=settings.mock_tokens_per_s,
-            first_token_delay_s=settings.mock_first_token_delay_s,
-        )
+        engine, built_host = build_engine_and_host(settings, clock)
+        host = host or built_host
+    host = host or StaticHost(engine)  # injected engine without a host: always ready
+    scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock, gate=host)
+    if isinstance(host, HostController):
+        host.running = lambda: scheduler.stats()["running"]
+        if hasattr(engine, "on_lost"):
+            engine.on_lost = host.host_lost
+
+    @contextlib.asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        # Reap untracked hosts of this deployment (S16) in the background: terminate retries forever (S17)
+        # and must not keep the service from starting. Pods this process creates are never reaped.
+        async def reap() -> None:
+            try:
+                await host.reconcile()
+            except Exception:
+                log.warning("reconcile_failed")
+
+        reaper = asyncio.ensure_future(reap())
+        try:
+            yield
+        finally:
+            reaper.cancel()
+            await asyncio.gather(reaper, return_exceptions=True)
+            await host.close()
+
     app = Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
+            Route("/readyz", readyz, methods=["GET"]),
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),
         ],
+        lifespan=lifespan,
         exception_handlers={
             ApiError: _on_api_error,
             HTTPException: _on_http_exception,
@@ -94,5 +155,6 @@ def create_app(
     app.state.keys = KeyStore(store, clock, max_invited=settings.max_invited_keys)
     app.state.throttle = FailedAuthThrottle(clock)
     app.state.limits = Limits(settings, store, clock)
-    app.state.scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock)
+    app.state.scheduler = scheduler
+    app.state.host = host
     return app

@@ -20,3 +20,14 @@ where = ["src"]
 pythonpath = ["src"]
 testpaths = ["tests"]
 markers = ["load: load tests, run by qa"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]  # pycodestyle errors, pyflakes, import order, bugbear
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]  # long literals in test data are fine

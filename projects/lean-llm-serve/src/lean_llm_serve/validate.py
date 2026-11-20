@@ -16,6 +16,7 @@ from jsonschema.validators import validator_for
 from .auth import Tier
 from .engine.base import ChatRequest
 from .errors import ApiError
+from .structured import reject_regex_keywords
 
 # M2 feature gate: set to True only when tool calls are implemented.
 TOOLS_ENABLED = False
@@ -61,6 +62,7 @@ def _parse_response_format(rf: Any) -> dict[str, Any] | None:
     schema = spec.get("schema") if isinstance(spec, dict) else None
     if not isinstance(schema, dict):
         raise _bad("response_format.json_schema.schema must be an object", "response_format")
+    reject_regex_keywords(schema)  # before check_schema: never compile a caller-supplied regex
     try:
         validator_for(schema).check_schema(schema)
     except SchemaError:

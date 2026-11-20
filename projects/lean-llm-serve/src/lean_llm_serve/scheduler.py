@@ -5,7 +5,9 @@
   (running P1 < P1_MAX_SLOTS, so one slot stays free for P0); picks the oldest
   waiting request whose key has none running (FIFO = aging, per-key cap = fairness).
 - Never preempts a running request (FR-18). Never promotes P1 ahead of P0.
-- Host state is treated as always ready in step 1; the asleep/warming rules land in step 4.
+- Host state: with a `gate` (HostController) every request first passes `gate.admit(tier, p0_max_wait_s)`,
+  which wakes a sleeping host, parks P0 while it warms and refuses P1 with `model_warming` (FR-26).
+  Without a gate the host is treated as always ready (mock and static engines).
 
 `submit(job, identity, session_id)` is the M2 extension point: an in-process agent
 runtime calls it directly. `job` is opaque here; it is carried for logs and later steps.
@@ -84,9 +86,10 @@ class _Waiter:
 
 
 class Scheduler:
-    def __init__(self, config: SchedulerConfig, clock: Clock) -> None:
+    def __init__(self, config: SchedulerConfig, clock: Clock, gate: Any = None) -> None:
         self.config = config
         self.clock = clock
+        self.gate = gate
         self._queues: dict[str, deque[_Waiter]] = {"P0": deque(), "P1": deque()}
         self._running_total = 0
         self._running_p1 = 0
@@ -98,6 +101,8 @@ class Scheduler:
     async def submit(self, job: Any, identity: Identity, session_id: str | None = None) -> Lease:
         """Wait for a slot. Raises ApiError queue_full or queue_wait_timeout; cancel-safe."""
         cfg, tier = self.config, identity.tier
+        if self.gate is not None:
+            await self.gate.admit(tier, cfg.p0_max_wait_s if tier == "P0" else 0)
         loop = asyncio.get_running_loop()
         waiter = _Waiter(job, identity, session_id, self.clock.now(), loop.create_future())
         queue = self._queues[tier]

@@ -37,6 +37,7 @@ class MockEngine:
         self.fail_after_tokens = fail_after_tokens
         self.reply = reply  # fixed output (one token per whitespace-separated word), e.g. JSON for schema tests
         self.calls = 0
+        self.endpoint: tuple[str, str] | None = None  # (url, key) when a HostController bound it
 
     # -- helpers -----------------------------------------------------------------------
 
@@ -60,6 +61,12 @@ class MockEngine:
 
     async def tokenize(self, messages: list[dict[str, Any]]) -> int:
         return sum(len(str(m.get("content", "")).split()) for m in messages)
+
+    def bind(self, base_url: str, api_key: str) -> None:
+        self.endpoint = (base_url, api_key)
+
+    def unbind(self) -> None:
+        self.endpoint = None
 
     async def health(self) -> bool:
         return True

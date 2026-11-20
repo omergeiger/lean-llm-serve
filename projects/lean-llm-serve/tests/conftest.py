@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 import httpx
+import pytest
 
 from lean_llm_serve.app import create_app
 from lean_llm_serve.clock import FakeClock

@@ -98,9 +98,11 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
         output_caps=st.limits.max_output,
     )
     # Admission (design 3 steps 4-6): token limits, request rate, then the daily-token reservation.
-    prompt_tokens = await st.engine.tokenize(parsed.request.messages)
-    st.limits.check_input(ident.tier, prompt_tokens)
+    # Asleep: chars/3 estimate, settled from engine usage later. Counting never wakes the GPU.
+    # The rate check goes first so a key over its limit never costs an engine /tokenize call.
     st.limits.check_rate(ident)
+    prompt_tokens = await st.host.count_tokens(parsed.request.messages)
+    st.limits.check_input(ident.tier, prompt_tokens)
     res = st.limits.reserve(ident, prompt_tokens + parsed.request.max_tokens)
     deadline = started + _timeout_s(request, settings.request_timeout_s)
 

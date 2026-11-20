@@ -8,10 +8,12 @@ now so `.env.example` is complete from the start.
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Callable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
+from urllib.parse import urlsplit
 
 TEST_MODE_VAR = "LLS_TEST_MODE"
 KNOWN_LLS_VARS = frozenset({TEST_MODE_VAR})
@@ -128,6 +130,7 @@ _SPEC: list[tuple[str, str | None, Parser]] = [
     ("MODEL_CACHE_DIR", "~/.cache/lean-llm-serve/models/", p_str),  # D7: never inside the repo
     ("ENGINE_IMAGE", "", p_str),
     ("ENGINE_URL", "", p_str),
+    ("ENGINE_API_KEY_FILE", "", p_str),  # file secret: llama-server key for ENGINE_HOST=static only
     ("MOCK_TOKENS_PER_S", "0", p_float(0)),
     ("MOCK_FIRST_TOKEN_DELAY_S", "0", p_float(0)),
     # Engine host
@@ -193,6 +196,24 @@ class Settings:
         return iter(self._values)
 
 
+def read_secret_file(path: str, var: str) -> str:
+    """Read a file secret (RUNPOD_API_KEY_FILE, ENGINE_API_KEY_FILE). The value is never echoed in errors.
+
+    Refused if empty, unreadable, or readable by group/other (same rule as the SMTP password file, S22).
+    """
+    try:
+        st = os.stat(os.path.expanduser(path))
+        if st.st_mode & 0o077:
+            raise ConfigError([f"{var}: file must not be readable by group or other (chmod 600)"])
+        with open(os.path.expanduser(path), encoding="utf-8") as fh:
+            value = fh.read().strip()
+    except OSError:
+        raise ConfigError([f"{var}: cannot read the file"]) from None
+    if not value:
+        raise ConfigError([f"{var}: file is empty"])
+    return value
+
+
 def load_settings(env: Mapping[str, str]) -> Settings:
     """Build Settings from an environment mapping or raise ConfigError listing every problem."""
     errors: list[str] = []
@@ -248,5 +269,10 @@ def _cross_check(v: dict[str, Any], errors: list[str], warnings: list[str]) -> N
         errors.append("BUDGET_*_PCT: need BUDGET_WARN_PCT < BUDGET_P1_CUTOFF_PCT < BUDGET_CAP_PCT")
     if v["ENGINE_HOST"] == "static" and not v["ENGINE_URL"]:
         errors.append("ENGINE_URL: required when ENGINE_HOST=static")
+    if v["ENGINE_HOST"] == "static" and v["ENGINE_API_KEY_FILE"] and v["ENGINE_URL"].startswith("http://"):
+        host = urlsplit(v["ENGINE_URL"]).hostname or ""
+        if host not in LOOPBACK_HOSTS:
+            warnings.append("ENGINE_URL is plain http to a non-loopback host: the engine key travels unencrypted "
+                            "(acceptable only on a private network)")
     if v["ALERT_EMAIL_TO"] and not (v["SMTP_HOST"] and v["ALERT_EMAIL_FROM"]):
         warnings.append("ALERT_EMAIL_TO is set but SMTP_HOST or ALERT_EMAIL_FROM is missing: alerts misconfigured")
