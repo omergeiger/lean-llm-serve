@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lean-llm-serve"
+version = "0.1.0"
+description = "Small OpenAI-compatible LLM gateway with a two-tier priority queue"
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies are exact-pinned in requirements.txt (ADR-0005, AD-2).
+dependencies = ["starlette", "uvicorn", "httpx", "jsonschema"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["load: load tests, run by qa"]

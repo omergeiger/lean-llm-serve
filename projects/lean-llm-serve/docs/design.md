@@ -1,6 +1,6 @@
 # lean-llm-serve - Design
 
-Status: all seven ADRs Accepted (Gate 2 answers round 2); design awaiting the human's final Gate 2 approval ("Design approved"). Traces to PRD v4 (Approved v4). Prices checked 2026-11-20. Provider background for the human: [human-briefs/providers.md](human-briefs/providers.md) (maintained by the architect).
+Status: Approved at Gate 2 ("Gate 2 final": Design approved, cycle 8 version); all seven ADRs Accepted. Phase: Build; order of work in [build-plan.md](build-plan.md). Traces to PRD v4 (Approved v4). Prices checked 2026-11-20. Provider background for the human: [human-briefs/providers.md](human-briefs/providers.md) (maintained by the architect).
 
 ## 1. Summary
 
@@ -239,7 +239,7 @@ S1-S10 as accepted in cycle 5; S11-S21 answered in section 14.
 
 ## 11. Build plan
 
-Order of work after Gate 2 ("Design approved"). Each step lands with tests that run on the Mac with the mock engine, mock engine host and mock sender.
+Superseded as the order of work by [build-plan.md](build-plan.md) (cycle 9); the table below is kept as the Gate 2 record, and the runbook items remain the infra-engineer's input. Order of work after Gate 2 ("Design approved"). Each step lands with tests that run on the Mac with the mock engine, mock engine host and mock sender.
 
 | # | Step | Owner | Done when |
 |---|---|---|---|
