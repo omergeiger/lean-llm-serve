@@ -1,31 +1,32 @@
 ## Last Updated
-2026-11-21T06:05:47Z
+2026-11-21T06:42:04Z
 
 ## Current Phase
-Release-ready
+Define
 
 ## What We Did This Cycle
-- Docs-writer: fixed traceability rows FR-18, NFR-5, NFR-10; final README/api/operator-guide/onboarding review found no inaccuracies.
-- Product-manager: delivery check against PRD v4 PASS; added erratum E-1 (FR-33 session_id accepted, validated, not stored in M1; no version bump).
-- Orchestrator: fixed traceability rows FR-30, NFR-2, NFR-12, NFR-13 and the design.md section 12 session_id note.
-- QA-reviewer final gate: `.venv/bin/python -m pytest -q` -> 522 passed, 1 deselected in 13.69s; `-m load` -> 3 passed, 520 deselected in 23.24s; ruff check clean; ruff format --check 104 files formatted; `bash tests/smoke.sh` -> smoke OK; Docker build and import OK; no leftover processes. PASS.
-- Token-shape scan: clean, no redactions.
-- Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
+- Override O5 executed (M1.5 start). Phase set to Define; the `done` signal cleared.
+- Product-manager: wrote PRD v5 = v4 plus the M1.5 web chat UI (US-13..17, FR-35..52, NFR-14..20, SM-8..10, A-11..13, OQ-11..17). Chat-UI Non-Goal removed, M1.5 added to section 11. M1 requirements unchanged.
+- Architect: reviewed v5 once (round 1 of 2), 15 comments R-A-6..R-A-20, no feasibility blockers.
+- Product-manager: accepted all 15 with reasons, applied fixes, marked v5 Awaiting approval.
+- No M1 code, deploy files or runbook changed. Token-shape scan clean, no redactions.
+- Acknowledged directives: O5, O6, D1, D3, D4, D6, D9, D10
 
 ## Key Decisions
-- Release-ready checks pass; M1 is complete. Live-deploy checks (NFR-3, NFR-4, NFR-6 timing, NFR-7, SM-1, SM-2, SM-4 to SM-6) are human runbook steps.
-- FR-33 handled by option (a): PRD erratum E-1, no scope change.
+- M1.5 = lean web chat UI served by the existing gateway under a fixed path (recommended), no server memory, same tiers, keys, quotas and retention.
+- One additive M1 API change proposed: `x-lls-tier` header on GET /v1/models (FR-52 allows it).
+- UI logic tested with Node built-in test runner plus Python tests; real-browser checks on a manual checklist (Playwright would need D10 approval).
 
 ## Next Action
-None for the loop: M1 is release-ready. Human deploys from deploy/RUNBOOK.md and reviews Assumed Decisions. M2 is not started.
+Human answers Gate 1: approve PRD v5 (name the exact version) and answer OQ-11 to OQ-17. Then Design: architect writes new ADRs for M1.5 only; security-engineer reviews at the start of Design.
 
 ## Team State
-Release-ready: all checks pass (cycle 34). No blockers, no disputes. Docker reachable.
-Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
-Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
-ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-13: done | Harden: H1-H9 done
-Last quality gate: PASS (cycle 34, 522 passed, 3 load passed, ruff clean, smoke OK, leanness 10/12)
+Define: PRD v5 Awaiting approval; blocked on Gate 1. M1 code unchanged and release-ready.
+Phase gates: Gate 1 (PRD) = awaiting human (v5) | Gate 2 (Design) = pending (M1 design approved; M1.5 ADRs not drafted)
+Review ledger: PRD v5 (Awaiting approval) | review round 1/1 closed | disputes: none
+ADR status: ADR-0001 to ADR-0007 = Accepted; no M1.5 ADRs drafted
+Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 not started
+Last quality gate: PASS (cycle 34, M1); not run for M1.5
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -95,6 +96,14 @@ Last quality gate: PASS (cycle 34, 522 passed, 3 load passed, ruff clean, smoke 
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions
-- FR-33 erratum (non-blocking): erratum E-1 added to PRD (session_id accepted, validated, not stored in M1). Options: (a) keep E-1 (recommended); (b) store it via PRD v5 plus security sign-off.
+- Approve PRD v5? (a) approve as written (recommended); (b) feedback in Answers.
+- OQ-11 key retention in page: (a) page memory only (recommended); (b) sessionStorage; (c) opt-in localStorage.
+- OQ-12 browser-only history: (a) none (recommended); (b) opt-in localStorage history; (c) none plus Export button.
+- OQ-13 markdown: (a) plain text; (b) safe subset, raw HTML shown as text (recommended); (c) full markdown with highlighting.
+- OQ-14 cold start UX for invited users: (a) auto-retry while waking, then Retry button (recommended); (b) Retry button only; (c) (a) plus Wake button.
+- OQ-15 UI served from: (a) the gateway under a fixed path (recommended); (b) local file or separate host with CORS; (c) both.
+- OQ-16 conversation too long: (a) message suggesting a new chat (recommended); (b) drop oldest turns; (c) (a) plus one-click trim.
+- OQ-17 admin UI chats stored 30 days under P0 retention: (a) keep and state in notice (recommended); (b) per-request do-not-store switch; (c) per-key override that can only reduce retention.
+- FR-33 erratum E-1 (session_id not stored in M1) stays; session_id storage goes to the M2 PRD.
 
-## Loop Signal: done
+## Loop Signal: block - awaiting PRD approval

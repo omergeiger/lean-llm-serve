@@ -1,0 +1,2 @@
+# Product-manager: PRD v5 draft (cycle 35)
+PRD v5 = v4 plus M1.5 web chat UI. New IDs: US-13..17, FR-35..52 (Must 35-46, 50-52; Should 47-49), NFR-14..20, SM-8..10, A-11..13, OQ-11..17. Non-Goal "chat web UI" removed; section 11 gets M1.5. M1 requirements unchanged; E-1 kept. Risks: 6,144-token input cap limits chats, admin UI chats stored 30 days (OQ-17), key exposure via script injection, browser testing tooling vs D3/D10, IP-cert trust (A-11).

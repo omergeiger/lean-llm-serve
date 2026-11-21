@@ -1,0 +1,2 @@
+# Architect: PRD v5 review round 1/2 (cycle 35)
+15 comments R-A-6..R-A-20 in the review log. Feasible, no new host/service/cost/secret. Key points: static UI files need a public-path exception to FR-9 (R-A-6); serve under fixed path /chat (R-A-7); no HTTP redirect on IP cert (R-A-8); security headers on UI responses only (R-A-9); NFR-15 to 100 KB (R-A-10); retry only while readiness says waking (R-A-12); x-lls-tier on /v1/models (R-A-13); Playwright is COSTLY, use node built-in test runner plus manual checklist (R-A-16); OQ-17 keep (a), (c) fallback (R-A-18).
