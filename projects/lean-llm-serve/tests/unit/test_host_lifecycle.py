@@ -139,6 +139,16 @@ def test_rate_above_maximum_aborts_the_wake():
     run(go())
 
 
+def test_unknown_rate_fails_closed_and_terminates():
+    async def go():
+        clock, host, _, ctl = build(host_kw={"rate_usd_h": None}, max_usd_h=0.59)
+        w = asyncio.ensure_future(ctl.admit("P0", 300))
+        await clock.advance(10)
+        assert w.exception().code == "model_warming" and host.live == [] and ctl.state == ASLEEP
+
+    run(go())
+
+
 def test_idle_timer_resets_on_touch_then_sleeps_and_discards_key():
     async def go():
         clock, host, engine, ctl = build(idle_s=900)

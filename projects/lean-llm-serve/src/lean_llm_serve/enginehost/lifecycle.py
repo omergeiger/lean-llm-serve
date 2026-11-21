@@ -362,8 +362,9 @@ class HostController:
             return []
 
     def _check_rate(self, inst: HostInstance) -> None:
-        if inst.rate_usd_h is not None and inst.rate_usd_h > self.cfg.max_usd_h:
-            raise ApiError("model_warming", "engine host rate exceeds the configured maximum",
+        # Fail closed: a host that reports no rate cannot be shown to be within the cap (S18, R18).
+        if inst.rate_usd_h is None or inst.rate_usd_h > self.cfg.max_usd_h:
+            raise ApiError("model_warming", "engine host rate unknown or above the configured maximum",
                            retry_after_s=WAKE_FAILED_RETRY_S)
 
     async def _await_ready(self, inst: HostInstance, key: str) -> HostInstance:

@@ -1,32 +1,30 @@
 ## Last Updated
-2026-11-21T04:21:10Z
+2026-11-21T04:25:26Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- O4 recovery: verified cycle 12's partial step 5 (wakes table, P1 wake limits 2/key/day and ~2 h allowance, admin exempt, idle-touch only after slot grant, wake_started event with key id, per-key GPU-seconds) against build-plan step 5 and tests. It passed review; nothing removed. Cycle 12's assumed decisions found in the code: AD-7 (wake counts from `wakes` only), AD-21 (failed-wake pause applies to P0), both already listed below.
-- Backend-engineer finished step 5: `requests` metadata table (migration 3, no content), admin-only `/admin/usage`, `lls usage`, 4 integration tests.
-- Security-engineer reviewed: fixed strict day parsing, per-key request-recording cap (20000/day) with 30-day prune, `ok` status recorded after schema validation; added recording-failure test; threat-model T43.
-- QA-reviewer gated steps 1-5: `.venv/bin/python -m pytest -q` -> 318 passed in 1.08s; `.venv/bin/ruff check .` -> All checks passed!; compileall exit 0; token-shape scan clean; mock smoke run OK and stopped; leanness 11/12. Step 5 ACCEPTED. Carried fails: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (step 13).
-- Architect not run (not a phase start). Orchestrator token-shape scan: clean, no redactions.
-- Acknowledged directives: O4, O3, D1, D2, D3, D5, D6, D7, D10
+- Step 6 done. Backend-engineer moved RunPodHost to RunPod REST v2 (v1 retired 2026-11-15 per RunPod docs fetched this cycle), added per-GPU fallback in create(), paginated list, ERROR/unknown status maps to starting, and made `lifecycle._check_rate` fail closed on an unknown rate. llama-server adapter unchanged. Verified names recorded in docs/build-plan.md section 6.
+- Architect doc-only refresh: v2 implementation notes in ADR-0001 and ADR-0004 (still Accepted), design.md updates (`--flash-attn on`, stale usage_daily.wakes removed), step 7 and 8 scope confirmed, admin socket plus `lls engine` moved to step 8.
+- QA-reviewer gated steps 1-6: `.venv/bin/python -m pytest -q` -> 336 passed in 1.10s; `.venv/bin/ruff check .` -> All checks passed!; token-shape scan clean; mock smoke OK and stopped; leanness 12/12. Step 6 ACCEPTED. Carried fails: api.md and operator-guide.md missing, no FR/NFR-to-test table (step 13).
+- Security-engineer not run (no auth, API or quota change). Orchestrator token-shape scan: clean, no redactions.
+- Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Step 5 accepted; no new dependencies.
-- Wake limits are counted from the `wakes` table only; `requests` is write-only metadata for now.
-- AD-9 and AD-21 confirmed by the human (see their entries).
+- Step 6 accepted; no new dependencies.
+- Unknown pod hourly rate fails closed (aborts the wake, terminates the pod), so the cost cap never depends on a field being present.
 
 ## Next Action
-Step 6: `RunPodHost` hardening (REST via httpx MockTransport, URL from validated pod id, rate check vs ENGINE_MAX_USD_H, idempotent terminate) and verify RunPod and llama-server field names against current docs, recording them; check what steps 3-4 already cover. Then step 7 (retention incl. `requests` 30-day sweep) and step 8 (cost meter). Architect adds a short plan refresh first if step 6 scope shifts. Commit step 5 work (loop owns git).
+Step 7 (retention sweeper: `requests` 30-day sweep for all tiers, P0 content 30 days, per-table sweep tests with a fake clock), then step 8 (cost meter, caps, budget email alerts, admin socket and `lls engine wake/sleep/status`, `lls budget`). First fix the stale docs QA found: threat-model R18 and line 126 (v1 names, "from memory") and build-plan step 8 line that says rate fallback `ENGINE_MAX_USD_H` (contradicts fail-closed; design 7.1 wording too). Security-engineer joins step 8. Commit is handled by the loop.
 
 ## Team State
-Steps 1-5 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
+Steps 1-6 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-5: done | step 6 RunPodHost and llama adapter: partly built in step 4, field-name verification pending | `lls engine wake/sleep/status` needs admin socket, not wired | steps 7-13: not started
-Last quality gate: PASS on code/tests/lint scoped to steps 1-5 (cycle 19, 318 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
+Build status: steps 1-6: done | `lls engine wake/sleep/status` and admin socket moved to step 8, not wired | steps 7-13: not started
+Last quality gate: PASS on code/tests/lint scoped to steps 1-6 (cycle 20, 336 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -54,6 +52,10 @@ Last quality gate: PASS on code/tests/lint scoped to steps 1-5 (cycle 19, 318 pa
 - AD-25 (c19): "admin" means a P0 key; no separate admin credential. api/admin.py.
 - AD-26 (c19): `requests` rows hold metadata only; status ok/error/client_gone with error code separate; no row for failed-auth requests; capped at 20000 rows per key per UTC day; rows pruned after 30 days daily. wakes.py, store/db.py.
 - AD-27 (c19): `/admin/usage?day=` and `lls usage --day` accept strict YYYY-MM-DD UTC only. wakes.py parse_day.
+- AD-28 (c20): RunPodHost targets REST API v2 (v1 retired); recorded as an implementation note on ADR-0001/0004, not a new ADR. runpod.py, build-plan section 6.
+- AD-29 (c20): pod id pattern stays strict `[a-z0-9]{1,64}` (fail closed); `dataCenterIds` not passed, volume assumed to pin the data center (unverified, first-deploy check). runpod.py.
+- AD-30 (c20): unknown pod rate aborts the wake and terminates the pod. lifecycle._check_rate.
+- AD-31 (c20): admin socket (stdlib Unix socket DATA_DIR/admin.sock, 0600, JSON lines, audited, never TCP) is the only path for `lls engine` and `lls budget set`; built in step 8. Human to confirm.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

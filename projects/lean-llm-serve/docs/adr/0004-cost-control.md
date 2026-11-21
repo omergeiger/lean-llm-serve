@@ -65,4 +65,4 @@ E2 with a $20 prepaid RunPod credit (auto-pay off) as the external cap, plus the
 - **At the cap (GQ-9 A):** gateway stays up; all new generation (P0 and P1) refused with `budget_cap_reached`, retry-after at the next month; running requests finish within `REQUEST_TIMEOUT_S`; `cap_state` persisted; GPU pod terminated.
 - **Budget email alerts (round 2, FR-34):** stdlib SMTP, settings from env vars in `.env.example`, off when `ALERT_EMAIL_TO` is empty, mock sender in tests.
 - **Wake limits (GQ-11 A):** P1 only, 2 wakes per key per day, about 2 h P1 awake allowance per day; admin exempt; all figures configurable.
-
+- **Implementation note (cycle 20, no change of decision):** the meter's rate comes from the RunPod API v2 pod field `cost` (USD/h; v1 retired 2026-11-15); a missing rate fails closed and the pod is terminated (S18). See [build-plan.md section 6](../build-plan.md).

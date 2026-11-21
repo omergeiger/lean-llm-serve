@@ -74,4 +74,4 @@ A with W4: the only option meeting NFR-3/NFR-4 warm near $14 typical, with a pro
 - **Wake (GQ-8, CR-1 closed):** `IDLE_MINUTES=15`, cold-start limit 5 min (NFR-6), `HOST_MAX_UPTIME_H=8`, all configurable; while waking P0 waits in the queue (up to 300 s), P1 gets `model_warming` with retry-after.
 - **No CPU fallback in M1 (GQ-10);** seam kept.
 - **Engine link (GQ-12 A):** accepted with disclosure that RunPod's proxy and GPU host see prompts in plaintext while processing; end-to-end TLS to the pod is a ready follow-up, not M1.
-
+- **Implementation note (cycle 20, no change of decision):** `RunPodHost` uses RunPod REST API v2 (v1 retired 2026-11-15); one `gpu.id` per create, so the GPU fallback order is tried client-side. Field names: [build-plan.md section 6](../build-plan.md).

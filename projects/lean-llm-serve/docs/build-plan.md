@@ -1,6 +1,6 @@
 # lean-llm-serve - M1 Build Plan
 
-Status: active, cycle 9 (start of Build). Owner: architect. Implements design.md (as approved at Gate 2, cycle 8) and ADR-0001..0007 (Accepted) against PRD v4. This file supersedes design.md section 11 as the order of work; design.md stays the source for behavior. Refresh at the start of Harden and Release-ready.
+Status: active, refreshed cycle 20 (steps 1-6 done; next 7, 8). Started cycle 9 (start of Build). Owner: architect. Implements design.md (as approved at Gate 2, cycle 8) and ADR-0001..0007 (Accepted) against PRD v4. This file supersedes design.md section 11 as the order of work; design.md stays the source for behavior. Refresh at the start of Harden and Release-ready.
 
 ## 1. Rules for every step
 
@@ -43,7 +43,7 @@ projects/lean-llm-serve/
       base.py               # EngineHost protocol: wake, sleep, status, list_orphans
       mock.py               # MockHost (fake clock, scripted delays/failures)
       static.py             # StaticHost (always-on ENGINE_URL)
-      runpod.py             # RunPodHost (REST via httpx)
+      runpod.py             # RunPodHost (RunPod REST API v2 via httpx)
       lifecycle.py          # single-flight wake, idle watcher, max uptime, reconcile
     structured.py           # jsonschema validation of final output
     store/
@@ -84,16 +84,18 @@ Module names follow design.md section 2; small splits (`errors`, `validate`, `us
 | 3 | **Request validation and limits.** `validate` (schema, reserved M2 fields, `session_id`/`user` charset, `n > 1`, default `max_tokens`), `structured` (json_schema; `stream` + json_schema rejected), FR-7 token limits, req/min, tokens/day reserve and settle (persisted), quota settle on disconnect; client-compatibility test with raw `httpx` calls shaped like the OpenAI SDK's (no SDK dependency) | backend-engineer | FR-2..4, FR-6, FR-7, FR-19..21 (quotas), FR-33, S8, S9 | Tests per FR; NFR-1 overhead load test at 20 concurrent | **10** |
 | 4 | **Engine host and warming.** `EngineHost` + `MockHost` + `StaticHost`, `lifecycle` (single-flight wake, ambiguous create adopt/terminate, `WAKE_TIMEOUT_S`, bounded retries, idle watcher, `HOST_MAX_UPTIME_H`, boot reconcile by exact name prefix), scheduler asleep/warming rules (P0 waits, P1 `model_warming`, wake failure, host lost mid-request), `/readyz` engine state, `lls engine wake/sleep/status` | backend-engineer (security) | FR-26, FR-27, NFR-6, S11, S16, S19, T28, T32, T33 | Warm-up tests with fake clock; duplicate-wake and orphan tests; no provider call in suite | **11** |
 | 5 | **Usage and P1 wake limits.** `requests` metadata (all tiers), `usage_daily`, `awake_daily`, `wakes` audit, GPU-seconds allocation, P1 wakes/key/day and P1 awake allowance, idle-timer rule, `/admin/usage`, `lls usage`. **S24:** wake-limit enforcement counts from the `wakes` table only (single source of truth). **T42** (docs/threat-model.md): P1 reaches the idle timer only after a slot grant and within the allowance, and the wake limits run in `admit()` before `_start_wake`. | backend-engineer (security) | FR-20, FR-21, FR-23, S12, T5, T27, T37 | Tests: failed and cancelled wakes count; joiner does not; P0 and CLI exempt; allowance exhausted refuses P1 while P0 holds GPU and stops P1 idle resets | **11** |
-| 6 | `RunPodHost` (REST via httpx, `httpx.MockTransport` in tests), URL from validated pod id, rate check vs `ENGINE_MAX_USD_H`, idempotent terminate with retries; `LlamaCppEngine` (always streams upstream, per-wake bearer key, no redirects, size-limited strict parsing). RunPod and llama-server field names verified against current docs and recorded. | backend-engineer (security) | FR-1, FR-3, FR-5, S13, S15, S18, S19, N1, N2 | Adapter tests on mock transports only | 12 |
-| 7 | Retention: P0 content 30 d, P1 never stored, metadata 30 d, tier table (optional TOML), fail-closed validation, hourly sweeper, `lls content get/purge` | backend-engineer (security) | FR-24, FR-25, S7, SM-7 | Canary test: P1 content never on disk | 12 |
-| 8 | `cost`: meter create-to-terminate, stage function (70/85/100), cap behavior GQ-9 A (refuse, drain, persist `cap_state`, terminate, gateway up), `lls budget show/set` with audit, UTC month | backend-engineer | FR-22, NFR-7, NFR-8, S17, S18, T31 | Fake-clock tests across month boundary and `budget set` | 12-13 |
+| 6 | **Done.** `RunPodHost` (RunPod REST API v2 via httpx, v1 retired, `httpx.MockTransport` in tests), URL from validated pod id, rate check vs `ENGINE_MAX_USD_H`, idempotent terminate with retries; `LlamaCppEngine` (always streams upstream, per-wake bearer key, no redirects, size-limited strict parsing). RunPod and llama-server field names verified against current docs and recorded. | backend-engineer (security) | FR-1, FR-3, FR-5, S13, S15, S18, S19, N1, N2 | Adapter tests on mock transports only | **20** |
+| 7 | Retention: P0 content 30 d, P1 never stored, metadata 30 d (the hourly sweeper deletes `requests` rows older than 30 d for every tier, plus P0 `content`; `usage_daily`, `awake_daily`, `wakes`, `audit` at 400 d), tier table (optional TOML), fail-closed validation, `lls content get/purge` | backend-engineer (security) | FR-24, FR-25, S7, SM-7 | Canary test: P1 content never on disk; sweep tests with a fake clock per table | 21 |
+| 8 | `cost`: `meter` table, awake time create-to-confirmed-terminate from `wakes` rows, rate from the pod's v2 `cost` (fallback `ENGINE_MAX_USD_H`), stage function (70/85/100) on admission, every 60 s awake, at sleep and after `budget set`; cap behavior GQ-9 A (refuse, drain, persist `cap_state`, terminate, gateway up); re-check on every wake path (S17); `lls budget show/set` with audit; UTC month. Also lands the admin socket and `lls engine wake/sleep/status` (see below) | backend-engineer | FR-22, NFR-7, NFR-8, S17, S18, T31 | Fake-clock tests across month boundary and `budget set`; admin-socket tests (0600, refused when not owner) | 21-22 |
 | 9 | `alerts`: stage records (unique month+stage, same transaction), `SmtpSender`, retry task on a dedicated single-thread executor, boot resume, `lls alerts test/status`. **S22:** STARTTLS with the verifying context and failure if the server lacks STARTTLS; startup refuses a password file readable by group/other; overall per-attempt deadline. **S25:** tests assert no second 100% email after a cap raise and no own email for covered stages. **S26:** 100% email says "GPU pod termination in progress or confirmed". | backend-engineer (security) | FR-34, T35, T36, N4 | MockSender tests per threat-model test list; SMTP tested against a local stub server only | 13 |
 | 10 | `tlsreload`; `__main__` TLS modes (`ip-acme`, `selfsigned`, `off` for tests) | backend-engineer | ADR-0003, S4 | Reload test with temp cert files | 13 |
 | 11 | Packaging: gateway Dockerfile (multi-arch, non-root, pinned base digest, hashed requirements), `compose.yaml`, `deploy/targets/oci-a1-gateway/` (systemd cert timer, certbot one-shot), `deploy/targets/runpod-engine/` (pinned CUDA image, flags, hash-check start command), `deploy/RUNBOOK.md` with the runbook items in design.md 11 | infra-engineer (security) | NFR-9, S3, S4, S20, N1..N4 | Image builds locally if Docker runs (else noted); leanness scored | RUNBOOK draft may start in 10-11; rest 13-14 |
 | 12 | Replay harness for the three app shapes against MockEngine; optional tiny-model (<2 GB) llama.cpp integration test if Docker runs; `llama-bench` and cold-start steps in RUNBOOK | backend-engineer | SM-1..3, NFR-3, NFR-4 | Replay passes against the mock | 14 |
 | 13 | Docs: API reference, operator guide (wake, wake limits incl. **S23** residual and how to respond: revoke key or lower `P1_AWAKE_ALLOWANCE_MIN_PER_DAY`; **S25** interpretations; cap, top-up, alerts), invited-user onboarding ("not stored by the service", third-party GPU provider disclosure, warm-up behavior) | docs-writer | FR-32, GQ-12 | Coverage check by product-manager | 14 |
 
-Cycles 9-11 are the committed near term; steps 6-13 are ordered but their cycles are estimates.
+Steps 1-6 are done (cycles 9-20); steps 7-13 are ordered but their cycles are estimates.
+
+**`lls engine wake/sleep/status` and the admin socket (cycle 20 status):** not built yet. Step 4 delivered the lifecycle entry points (`wake` with cause `cli`, `sleep`, `status`) but no CLI path to the running service: the CLI only opens the SQLite file, and power actions must go through the live lifecycle (single-flight lock, budget re-check, T32 "power actions are CLI-only on the admin socket"). Moved to step 8, which needs the same channel so `lls budget set` re-evaluates the stage in the running service. Shape (design.md 2 `cli`): a stdlib asyncio Unix socket at `DATA_DIR/admin.sock`, mode 0600, line-delimited JSON, a fixed command set (`engine_wake`, `engine_sleep`, `engine_status`, `budget_reload`), each written to `audit`; never exposed over TCP; no new dependency.
 
 ## 4. Step 1 detail (cycle 9)
 
@@ -116,3 +118,38 @@ Cycles 9-11 are the committed near term; steps 6-13 are ordered but their cycles
 | AD-6 | `DEPLOYMENT_ID` validated `[a-z0-9-]{1,32}` at startup (S22) | Used in pod names and email headers | Step 1 `config` |
 | AD-7 | S24: `usage_daily` keeps no separate wake counter used for enforcement; wake counts are queried from `wakes` (display in `lls usage` derived from the same rows) | One source of truth, removes drift | Step 5 |
 | AD-8 | CLI uses stdlib `argparse`, entry point `lls` | No new dependency | Steps 2+ |
+| AD-9 | `RunPodHost` targets RunPod REST API v2, not v1 (v1 retired 2026-11-15); ADR-0001/0004 get an implementation note, no supersession | Same provider, key and behavior; only the wire format changed | Step 6, section 6 |
+| AD-10 | Admin socket and `lls engine wake/sleep/status` move from step 4 to step 8: Unix socket `DATA_DIR/admin.sock` (0600, line JSON, fixed commands, audited) | `budget set` needs the same live-process channel; design.md 2 already names a local admin socket | Step 8 |
+
+## 6. Step 6 notes: verified provider field names (2026-11-21)
+
+Sources fetched 2026-11-21 (docs only, no account, no credentials): docs.runpod.io `api-reference-v2/` pages `migrate-from-v1`, `pods/create-a-pod`, `pods/get-a-pod`, `pods/list-pods`, `pods/terminate-a-pod`, and `pods/configuration/expose-ports`; llama.cpp `tools/server/README.md` (master).
+
+**RunPod. Finding: REST v1 is retired.** The migration page says "REST API v1 is deprecated and will be retired on November 15, 2026". `RunPodHost` now speaks API v2 (base `https://api.runpod.io/v2`, Bearer key, auth unchanged). This replaces the v1 names written from memory (threat-model R18).
+
+| Use | v2 name (verified) | Notes |
+|---|---|---|
+| Create | `POST /v2/pods`, scope `pods:write` | body: `name`, `image`, `cloud` (`SECURE`), `gpu: {id, count}`, `mounts.network: [{volumeId, path}]`, `ports: ["8080/http"]`, `env` (string map) |
+| GPU fallback | none (single `gpu.id`) | client-side loop over `ENGINE_GPU_TYPES`; next type only on `no_capacity` |
+| Status | `status`: PROVISIONING, STARTING, RUNNING, EXITED, ERROR, TERMINATED | ERROR and unknown map to "starting" (still billable, never "gone") |
+| Rate | `cost` (USD/h float, in every status) | missing or non-numeric = unknown; the controller now fails closed (aborts the wake) |
+| Get | `GET /v2/pods/{id}`, scope `pods:read`; 404 is `application/problem+json` | `runtime` null unless RUNNING |
+| List | `GET /v2/pods` returns `{"pods": [...], "pagination": {"nextCursor", "hasNextPage"}}`; query `limit` 1-1000, `cursor`, `includeClusterPods` | no name filter, so prefix filtering is client-side; follows up to 10 pages, then errors |
+| Terminate | `DELETE /v2/pods/{id}`: 204; 404 not found; 409 cluster pod | 404 treated as success (idempotent) |
+| Errors | 400 rule violation or no capacity, 402 balance, 403, 422 contract, 429 + `Retry-After` | text classification kept for 400 |
+| Proxy URL | `https://{POD_ID}-{PORT}.proxy.runpod.net`, 100 s limit | page does not mention v2; verify at first deploy |
+
+Not verified (first-deploy check, human-run): the pod id character set (docs examples `7h9k2m4n6p` and `pod_abc123`; the gateway keeps strict `[a-z0-9]{1,64}` and fails closed, so a `pod_` id would be refused); whether the network volume pins the data center without `dataCenterIds` (not passed); that `cost` is the hourly rate for a one-GPU pod.
+
+**llama-server (README, master).**
+
+| Item | Verified |
+|---|---|
+| `--api-key KEY` (env `LLAMA_API_KEY`) | yes; `GET /health` is public (no key check), consistent with T8 |
+| `-np/--parallel`, `-c/--ctx-size`, `-ctk/-ctv` (`q8_0` allowed), `-ngl`, `--jinja` (default on), `--host` | yes |
+| `-fa/--flash-attn [on\|off\|auto]` | **changed**: takes a value, default `auto`. The pod command uses `--flash-attn on` (design 5.1 updated cycle 20; infra-engineer applies it in step 11) |
+| `GET /health` | 200 `{"status":"ok"}`; 503 `{"error": {"code": 503, "message": "Loading model", ...}}` |
+| `POST /tokenize` | request `content` (+ optional `add_special` false, `parse_special` true, `with_pieces`); response `tokens` int array |
+| `response_format` | `{"type":"json_schema","schema":...}` documented; the OpenAI wrapper form `{"type":"json_schema","json_schema":{"schema":...}}` (what the adapter sends) also accepted |
+| `usage` | `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_tokens_details.cached_tokens` |
+| `stream_options.include_usage` | **not in the README**; the adapter sends it and counts tokens itself when usage is missing (tested). Confirm at first deploy |
