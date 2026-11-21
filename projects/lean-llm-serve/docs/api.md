@@ -57,8 +57,10 @@ Client timeout: header `x-lls-timeout-s: <seconds>` can shorten the total time f
 
 - `stream: true` together with `json_schema` is rejected with `unsupported_feature` (`param: "stream"`).
 - The schema keywords `pattern` and `patternProperties` are rejected with `unsupported_feature`. Use `enum`, `minLength` or `maxLength`.
+- Recursive schemas are unsupported. A cyclic `$ref`, `$dynamicRef`, `$recursiveRef`, a `$ref` that is not a JSON pointer (such as `#name`), or more than 8 `$ref` in one schema is rejected with `unsupported_feature`. Local pointer refs like `#/$defs/name` that do not loop still work.
 - A schema that is not valid JSON Schema is `invalid_request`. Remote `$ref` targets are never fetched.
 - Any `response_format.type` other than `text` or `json_schema` is `unsupported_feature`.
+- The schema may nest at most 64 levels (`unsupported_feature` beyond that), and the model's output may nest at most 16 levels of arrays or objects. Output nested deeper than 16 is `502 structured_output_failed`, not a server error.
 
 **Reserved fields (M2).** The tool fields `tools`, `tool_choice`, `parallel_tool_calls`, `functions`, `function_call`, messages with role `tool` or `function`, and message fields `tool_calls`, `tool_call_id`, `function_call` are rejected with `400 unsupported_feature` (`param` names the field). Agentic support is planned for a later milestone and is not available.
 
@@ -142,13 +144,13 @@ Every error uses one shape:
 | `unauthenticated` | 401 | `authentication_error` | no | Missing, malformed, unknown or revoked key. |
 | `forbidden` | 403 | `permission_error` | no | The key's tier may not use this endpoint (`/admin/usage` is P0 only). |
 | `invalid_request` | 400 | `invalid_request_error` | no | Bad JSON or field value; `param` says which. |
-| `unsupported_feature` | 400 | `invalid_request_error` | no | A recognized but unavailable feature (tool fields, `stream` with `json_schema`, `pattern` keywords, unknown `response_format` type). |
+| `unsupported_feature` | 400 | `invalid_request_error` | no | A recognized but unavailable feature (tool fields, `stream` with `json_schema`, `pattern` keywords, recursive or excess `$ref`, unknown `response_format` type). |
 | `request_too_large` | 413 | `invalid_request_error` | no | Body over `MAX_BODY_BYTES`, or input over the tier's input token limit. |
 | `not_found` | 404 | `invalid_request_error` | no | No such endpoint. |
 | `quota_exceeded` | 429 | `rate_limit_error` | yes | The daily token quota would be exceeded. Resets at 00:00 UTC; retry-after is the time to then. The quota reserves `prompt + max_tokens` up front and refunds the unused part afterwards, so a large `max_tokens` can trip it early. |
 | `rate_limit_exceeded` | 429 | `rate_limit_error` | yes | Requests per minute exceeded; or the failed-auth throttle; or (P1 only) a wake limit. For wake limits the message names `p1_wakes` (this key's wake-ups for the day are used up) or `p1_awake` (the shared daily P1 GPU-time allowance is used up); both reset at 00:00 UTC. |
 | `queue_full` | 429 | `rate_limit_error` | yes | Your tier's queue is at its depth limit. Retry after the hint. |
-| `queue_wait_timeout` | 503 | `server_error` | yes | The request waited longer than its tier's maximum wait (P0 300 s, P1 120 s by default). |
+| `queue_wait_timeout` | 503 | `server_error` | yes | The request waited longer than its tier's maximum wait (P0 300 s, P1 120 s by default). Also returned, with retry-after 30 s and the message "the service is restarting; retry shortly", to every queued request when the service shuts down normally (see Restarts). |
 | `model_warming` | 503 | `server_error` | yes | The engine is asleep or starting. P1 gets this at once and triggers the wake; P0 waits in the queue and gets this only if the start-up outlasts its wait. Retry after the hint. |
 | `generation_timeout` | 504 | `server_error` | no | The engine did not finish within the request's time limit. |
 | `structured_output_failed` | 502 | `server_error` | no | The output did not parse or did not match the `json_schema`. Tokens are still charged. |
@@ -156,6 +158,10 @@ Every error uses one shape:
 | `internal_error` | 500 | `server_error` | no | Unexpected server fault. |
 
 The six codes that carry a retry-after: `quota_exceeded`, `rate_limit_exceeded`, `queue_full`, `queue_wait_timeout`, `model_warming`, `budget_cap_reached`.
+
+## Restarts
+
+On a normal stop (SIGTERM, for example during an update) the service fails every queued request at once with `503 queue_wait_timeout` and `Retry-After: 30`, refuses new queued requests the same way, and lets requests that are already running finish before it exits. Retry after the hint. If the service crashes or the host is lost, there is no error body: your client sees a connection error or a dropped stream. That is also safe to retry.
 
 ## Priority, quotas and limits
 

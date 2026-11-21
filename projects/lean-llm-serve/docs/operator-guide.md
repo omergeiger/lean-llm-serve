@@ -24,7 +24,8 @@ The server listens on `127.0.0.1:8000`. `ENGINE_HOST=mock` needs `LLS_TEST_MODE=
 Other checks:
 
 - `tests/smoke.sh` starts a real server on a free loopback port with the mock engine, sends a few requests, and stops it.
-- Tests: `.venv/bin/python -m pytest` (mock engine, no network).
+- Tests: `.venv/bin/python -m pytest` (mock engine, no network). The default run skips tests marked `slow`.
+- Load tests: `.venv/bin/python -m pytest -m load` runs the priority-under-load, overhead and sustained-load tests against the mock engine in-process. The sustained test is marked `slow` and lasts 20 s by default; set `LLS_LOAD_SECONDS` to change it, for example `LLS_LOAD_SECONDS=600 .venv/bin/python -m pytest -m load tests/load/test_sustained_load.py`.
 - Local container with a self-signed certificate on `https://localhost:8443`: `cd deploy && docker compose up -d --build`, then `docker compose exec gateway lls keys create me --tier P0`; stop with `docker compose down -v`. `deploy/compose.yaml` is for the mock engine only; never use it for a real deploy.
 
 ## Configuration
@@ -269,9 +270,21 @@ echo | openssl s_client -connect <gateway-ip>:443 2>/dev/null | openssl x509 -no
 
 The date should be a few days ahead and keep moving. If it is within 24 hours of expiry, run `./renew.sh` by hand from `deploy/targets/oci-a1-gateway` and read the `lls-renew` log. An expired certificate fails closed: clients refuse to connect. The exact cron lines are in the runbook, first-deploy step 4.
 
+## Stopping and restarting
+
+On SIGTERM the service fails every queued request at once with `503 queue_wait_timeout` (`Retry-After: 30`), refuses new queued requests the same way, lets running requests finish, then exits; it logs `shutdown_queue_failed count=N`. Clients that honor the retry hint recover when the service is back. A hard crash or host loss gives clients a connection error instead, which they should also retry. Queued requests are not persisted across a restart.
+
+## Structured-output limits
+
+For requests with `response_format` of type `json_schema`: the schema may nest at most 64 levels, and the model's output at most 16. Deeper output is returned as `502 structured_output_failed` (tokens are still charged), so a burst of those with a recursive schema points at the schema or the model, not at the service.
+
 ## Deploy, update, teardown
 
 See [`deploy/RUNBOOK.md`](../deploy/RUNBOOK.md): account setup, first deploy, first-wake checks, everyday operation, updates and teardown. Those are human-run steps that create or bill cloud resources.
+
+## What invited users are told
+
+The onboarding guide promises invited (P1) users that their prompts and answers are "not stored by the service": P1 `content_days` is fixed at 0 and startup refuses any other value. It also discloses that prompts are processed by a third-party GPU provider (RunPod Secure Cloud) and that the service cannot promise anything about that provider's own handling. Keep both statements true: do not change either without updating [onboarding.md](onboarding.md), and check the provider's current privacy policy before go-live (see the runbook).
 
 ## Roadmap
 

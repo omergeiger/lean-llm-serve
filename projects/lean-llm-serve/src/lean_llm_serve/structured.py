@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import unquote
 
 from jsonschema.validators import validator_for
 
@@ -41,6 +42,74 @@ def _mentions_ref(schema: Any) -> bool:
         elif isinstance(node, list):
             stack.extend(node)
     return False
+
+
+MAX_REFS = 8  # AD-60: `$ref` occurrences allowed per schema
+
+
+def _refuse(message: str) -> ApiError:
+    return ApiError("unsupported_feature", message, param="response_format")
+
+
+def _resolve_pointer(root: Any, ref: str) -> Any:
+    """Follow a local `#/a/b` JSON pointer; None if it does not resolve."""
+    node = root
+    for part in ref[2:].split("/") if ref != "#" else []:
+        part = unquote(part).replace("~1", "/").replace("~0", "~")
+        if isinstance(node, dict) and part in node:
+            node = node[part]
+        elif isinstance(node, list) and part.isdigit() and int(part) < len(node):
+            node = node[int(part)]
+        else:
+            return None
+    return node
+
+
+def _refs_in(node: Any) -> list[str]:
+    """Every `$ref` string under `node` (iterative), refusing the dynamic variants."""
+    found: list[str] = []
+    stack = [node]
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, dict):
+            if "$dynamicRef" in cur or "$recursiveRef" in cur:
+                raise _refuse("response_format schema keywords '$dynamicRef' and '$recursiveRef' are not supported")
+            if isinstance(cur.get("$ref"), str):
+                found.append(cur["$ref"])
+            stack.extend(cur.values())
+        elif isinstance(cur, list):
+            stack.extend(cur)
+    return found
+
+
+def reject_ref_hazards(schema: Any) -> None:
+    """Raise `unsupported_feature` for `$dynamicRef`/`$recursiveRef`, more than MAX_REFS `$ref`, or a cyclic `$ref`.
+
+    Recursive schemas are therefore unsupported (AD-60): validation cost on the event loop stays bounded.
+    Local refs must be JSON pointers (`#/...`); a `#name` anchor ref is refused because it cannot be
+    checked for cycles here. Remote refs are never fetched and fail validation later.
+    """
+    refs = _refs_in(schema)
+    if len(refs) > MAX_REFS:
+        raise _refuse(f"response_format schema may contain at most {MAX_REFS} $ref")
+    done: set[int] = set()
+
+    def visit(node: Any, path: tuple[int, ...]) -> None:
+        for ref in _refs_in(node):
+            if not ref.startswith("#"):
+                continue
+            if ref != "#" and not ref.startswith("#/"):
+                raise _refuse("response_format schema $ref must be a JSON pointer such as '#/$defs/name'")
+            target = _resolve_pointer(schema, ref)
+            if target is None:
+                continue
+            if id(target) in path:
+                raise _refuse("response_format schema may not contain a recursive $ref")
+            if id(target) not in done:
+                visit(target, (*path, id(target)))
+                done.add(id(target))
+
+    visit(schema, (id(schema),))
 
 
 def reject_regex_keywords(schema: Any, _depth: int = 0, _strict: bool | None = None) -> None:
