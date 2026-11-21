@@ -1,0 +1,4 @@
+# Backend-engineer: step 8 (cycle 22)
+Built cost.py (meter, 70/85/100 stages, GQ-9 A cap behavior), admin_socket.py (stdlib Unix socket, 0600, peer-uid check, fixed commands, audited), migration 5 (`meter`), `lls budget show/set`, `lls engine wake/sleep/status`, budget re-check on every wake path (S17), `/readyz` budget_warn, `/admin/usage` budget. No new dependencies. Stage hook `on_stage` left for step 9 alerts.
+Result: `.venv/bin/python -m pytest -q` -> 434 passed; ruff clean.
+Assumed decisions: meter stores only budget_usd, stage, cap_state (seconds derived from wakes); budget set applies to current UTC month only; NULL rate charged at ENGINE_MAX_USD_H; stale open wakes closed with reason lost at boot; socket serves service euid or root; refused capped wake creates no wakes row; admin commands audited actor cli; engine_sleep waits for asleep (CLI timeout 330 s).

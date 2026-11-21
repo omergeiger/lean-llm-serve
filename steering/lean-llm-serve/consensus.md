@@ -1,29 +1,29 @@
 ## Last Updated
-2026-11-21T04:32:23Z
+2026-11-21T04:40:41Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Step 7 done (retention). Architect fixed stale docs (threat-model R18, v1 RunPod names; fail-closed rate wording in build-plan step 8 and design 7.1) and wrote build-plan section 7. Backend-engineer built migration 4 `content` table, fail-closed retention tier config, P0-only content write, hourly sweeper with WAL checkpoint, `lls content get/purge` (audited), 56 new tests.
-- QA-reviewer gated step 7: `.venv/bin/python -m pytest -q` -> 391 passed in 1.26s; `.venv/bin/ruff check .` -> All checks passed!; token-shape scan clean; mock smoke OK and stopped; leanness 12/12; mutation checks confirm P1 non-storage canary. Step 7 ACCEPTED. Carried: api.md and operator-guide.md missing, FR/NFR-to-test table (step 13); `ruff format --check` flags 29 files (not gated).
-- Security-engineer not run (no auth, API or quota change). Orchestrator token-shape scan: clean, no redactions.
+- Step 8 done (cost meter). Backend-engineer built cost.py (meter, 70/85/100 stages, GQ-9 A cap: refuse, drain, persist cap_state, terminate, gateway up), migration 5, budget re-check on every wake path, admin Unix socket (0600, peer uid check, audited fixed commands), `lls budget show/set`, `lls engine wake/sleep/status`. No new dependencies. Stage hook left for step 9 alerts.
+- Security-engineer reviewed: fixed queued-request-across-cap and zero-rate defects with tests; threat-model.md section 9 and R20-R22 added. Open Low items: unaudited refused socket connections, AF_UNIX path length (R21).
+- QA-reviewer gated step 8: `.venv/bin/python -m pytest -q` -> 436 passed in 2.26s; `.venv/bin/ruff check .` -> All checks passed!; token-shape scan clean; mock smoke OK and stopped; leanness 12/12. Step 8 ACCEPTED. Carried: api.md and operator-guide.md missing (step 13), README test command says unittest but suite is pytest (fix in step 13), FR/NFR-to-test table.
+- Architect not run (same phase, build plan already covers step 8). Orchestrator token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Step 7 accepted; no new dependencies (stdlib tomllib, sqlite3, asyncio).
-- The hourly sweeper is the only deleter of retained data (replaces the daily prune in record_request).
+- Step 8 accepted; stdlib only. Cap is enforced at admission, after slot grant, every 60 s awake, at sleep and after budget set.
 
 ## Next Action
-Step 8 (cost meter, caps with 70/85/100% stages, budget email alerts via stdlib smtplib with mock sender, admin Unix socket, `lls engine wake/sleep/status`, `lls budget set`). Security-engineer joins (cost logic, outbound SMTP secret). Decide whether to enforce `ruff format` (default: no).
+Step 9 (alerts: stage records unique per month+stage in the same transaction, stdlib SmtpSender with STARTTLS verifying context, retry on a dedicated single-thread executor, boot resume, `lls alerts test/status`, S22/S25/S26) using the `on_stage` hook in cost.py. Security-engineer joins (outbound SMTP secret). Architect first if a plan section for step 9 is needed.
 
 ## Team State
-Steps 1-7 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
+Steps 1-8 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-7: done | `lls engine wake/sleep/status` and admin socket in step 8, not wired | steps 8-13: not started
-Last quality gate: PASS on code/tests/lint scoped to steps 1-7 (cycle 21, 391 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
+Build status: steps 1-8: done | steps 9-13: not started
+Last quality gate: PASS on code/tests/lint scoped to steps 1-8 (cycle 22, 436 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -59,6 +59,13 @@ Last quality gate: PASS on code/tests/lint scoped to steps 1-7 (cycle 21, 391 pa
 - AD-33 (c21): content stored only for successful P0 requests, findable by chatcmpl id; `lls content purge <id>` deletes content row only. wakes.py record_content, cli.py.
 - AD-34 (c21): hourly sweeper (store/retention.py) is the only deleter of retained data; supersedes AD-26 daily prune.
 - AD-35 (c21): `P0.content_days=0` in the tier file disables P0 content storage (range 0..90).
+- AD-36 (c22): `meter` stores only budget_usd, stage (high-water) and cap_state; awake seconds derived from `wakes`, not stored (design.md 4 stale). store/db.py migration 5, cost.py.
+- AD-37 (c22): `lls budget set` applies to the current UTC month only; next month starts from BUDGET_MONTHLY_USD. cost.py.
+- AD-38 (c22): NULL or 0 rate on a wake row is charged at ENGINE_MAX_USD_H (fail closed). cost.py.
+- AD-39 (c22): at boot, stale open wakes rows are closed with reason lost, seconds up to now stay charged. wakes.py close_stale, app.py.
+- AD-40 (c22): admin socket serves the service euid or root, peer uid via SO_PEERCRED/LOCAL_PEERCRED, fail closed. admin_socket.py.
+- AD-41 (c22): queued requests are re-checked against the cap after slot grant and get budget_cap_reached; in-flight requests drain. api/chat.py get_slot.
+- AD-42 (c22): `/readyz` gains boolean budget_warn; `/admin/usage` gains budget object. api/health.py, api/admin.py.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

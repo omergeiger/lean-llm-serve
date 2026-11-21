@@ -22,7 +22,11 @@ joiners never do) and emits `wake_started` with the key id. A meter task splits 
 P0 and P1-only (`awake_daily`). Idle rule (T42): `touch(tier)` resets the idle timer; P1 touches only
 while its allowance remains, and the scheduler calls it only after a slot is granted.
 
-Not here (later steps): budget stage (step 8). `on_event` is called with (name, fields) and must not raise.
+Budget (step 8): with a `budget` (cost.Budget) `admit` refuses by stage first, and `_start_wake`, the one entry of every
+wake path (request, retry after failure, `lls engine wake`), re-checks it (S17). `cap_reached` (called by the budget at
+the cap) drains and terminates a ready host, or aborts a wake in progress.
+
+`on_event` is called with (name, fields) and must not raise.
 """
 
 from __future__ import annotations
@@ -99,6 +103,8 @@ class HostController:
         self.host, self.engine, self.clock, self.cfg = host, engine, clock, config
         self.running = running
         self.ledger = ledger
+        self.budget: Any = None  # cost.Budget: refusal(tier), evaluate(); set by the app
+        self._cap_abort = False
         self.p0_active: Callable[[], bool] = lambda: False  # a P0 request is queued or running (awake accounting)
         self._p0_hold_until = 0.0
         self._wake_id: int | None = None
@@ -184,6 +190,7 @@ class HostController:
         P1 limits are checked first. P1 does not touch the idle timer here: the scheduler does that
         after a slot is granted, so a refused or queued request never keeps the GPU awake.
         """
+        self._check_budget(tier)
         if tier == "P1":
             self._check_p1_limits(key_id)
         else:
@@ -218,6 +225,18 @@ class HostController:
                 await self._wait_change(remaining)
         finally:
             self._waiters -= counted
+
+    def _check_budget(self, tier: str) -> None:
+        err = self.budget.refusal(tier) if self.budget is not None else None
+        if err is not None:
+            raise err
+
+    def cap_reached(self) -> None:
+        """The budget is at the cap (GQ-9 A): drain and terminate a ready host; abort a wake in progress."""
+        if self._state == READY:
+            self._spawn(self.sleep("cap"))
+        elif self._state == WAKING:
+            self._cap_abort = True
 
     def _warming(self) -> ApiError:
         if self._state == WAKING:
@@ -255,11 +274,13 @@ class HostController:
     # -- wake --------------------------------------------------------------------------
 
     def wake(self) -> None:
-        """Operator wake (CLI seam). No-op unless asleep."""
+        """Operator wake (admin socket). No-op unless asleep. Raises budget_cap_reached at the cap (S17)."""
         if self._state == ASLEEP:
             self._start_wake("cli", None, "P0")
 
     def _start_wake(self, cause: str, key_id: str | None, tier: str) -> int:
+        self._check_budget(tier)  # S17: every wake path, before the wakes row and any provider call
+        self._cap_abort = False
         self._episode += 1
         self._failure = None
         self._wake_started = self.clock.now()
@@ -297,6 +318,9 @@ class HostController:
             self._flush_meter()
             if self._wake_id is not None:
                 self.ledger.end(self._wake_id, reason)
+        if self.budget is not None:  # stage at sleep (design 7.1); never lets a meter error break the lifecycle
+            with contextlib.suppress(Exception):
+                self.budget.evaluate()
 
     async def _wake(self, episode: int, cause: str) -> None:
         name = f"lls-{self.cfg.deployment_id}-{secrets.token_hex(4)}"
@@ -370,6 +394,9 @@ class HostController:
     async def _await_ready(self, inst: HostInstance, key: str) -> HostInstance:
         bound = False
         while True:
+            if self._cap_abort:
+                raise ApiError("budget_cap_reached", "the monthly GPU budget is used up",
+                               retry_after_s=self.budget.retry_after_s())
             if self.clock.now() - self._wake_started >= self.cfg.wake_timeout_s:
                 raise ApiError("model_warming", "engine start timed out", retry_after_s=WAKE_FAILED_RETRY_S)
             try:
@@ -395,7 +422,7 @@ class HostController:
         for host_id in victims:
             await self._terminate_confirmed(host_id)
         self._host_id = None
-        self._wake_ended("failed")
+        self._wake_ended("cap" if self._cap_abort else "failed")
         self._failure = (episode, exc)
         self._cooldown_until = self.clock.now() + min(exc.retry_after_s or WAKE_FAILED_RETRY_S, COOLDOWN_MAX_S)
         self._emit("wake_failed", episode=episode, code=exc.code)
@@ -428,7 +455,7 @@ class HostController:
                 return
 
     async def sleep(self, reason: str = "cli") -> None:
-        """Drain, terminate, confirm. Also the entry point for the cap (step 8) and `lls engine sleep`."""
+        """Drain, terminate, confirm. Also the entry point for the cap (`cap_reached`) and `lls engine sleep`."""
         if self._state != READY:
             return
         self._set_state(DRAINING)

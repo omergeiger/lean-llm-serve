@@ -95,6 +95,18 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX content_ts ON content (ts);
     """,
+    # 5: cost meter (ADR-0004), one row per UTC month. Awake seconds and the rate are NOT stored: they are
+    # derived from `wakes` (single source of truth). `budget_usd` is the month's cap (env default, or set by
+    # `lls budget set`); `stage` is the highest stage reached (never lowered inside the month: the step 9 alert
+    # record point); `cap_state` is 'capped' while the cap stage holds.
+    """
+    CREATE TABLE meter (
+        month      TEXT PRIMARY KEY,
+        budget_usd REAL NOT NULL,
+        stage      INTEGER NOT NULL DEFAULT 0,
+        cap_state  TEXT NOT NULL DEFAULT '' CHECK (cap_state IN ('', 'capped'))
+    );
+    """,
 )
 
 

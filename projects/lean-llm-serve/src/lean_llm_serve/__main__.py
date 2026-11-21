@@ -12,14 +12,14 @@ import sys
 
 import uvicorn
 
-from .app import create_app
+from .app import admin_socket_path, create_app
 from .config import ConfigError, load_settings
 
 
 def main() -> int:
     try:
         settings = load_settings(os.environ)
-        app = create_app(settings)
+        app = create_app(settings, admin_socket=admin_socket_path(settings))
     except ConfigError as exc:
         print(exc, file=sys.stderr)
         return 2

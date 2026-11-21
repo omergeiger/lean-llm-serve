@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from . import admin_socket as admin_socket_mod
 from .api.admin import admin_usage
 from .api.chat import chat_completions
 from .api.health import healthz, readyz
@@ -22,6 +23,7 @@ from .api.models import list_models
 from .auth import KeyStore
 from .clock import Clock, RealClock
 from .config import ConfigError, Settings, read_secret_file
+from .cost import Budget, BudgetConfig, budget_loop
 from .engine.base import Engine
 from .engine.llamacpp import LlamaCppEngine
 from .engine.mock import MockEngine
@@ -72,6 +74,10 @@ def database_path(settings: Settings) -> str:
     return os.path.join(os.path.expanduser(settings.data_dir), "lls.db")
 
 
+def admin_socket_path(settings: Settings) -> str:
+    return os.path.join(os.path.expanduser(settings.data_dir), "admin.sock")
+
+
 def build_engine_and_host(settings: Settings, clock: Clock, ledger: WakeLedger | None = None) -> tuple[Engine, Any]:
     """Engine adapter plus the host that powers it, from ENGINE_HOST (mock | static | runpod)."""
     if settings.engine_host == "mock":
@@ -110,7 +116,9 @@ def create_app(
     clock: Clock | None = None,
     store: Store | None = None,
     host: Any = None,
+    admin_socket: str | None = None,
 ) -> Starlette:
+    """`admin_socket`: path of the local admin Unix socket (the CLI power and budget channel); None disables it."""
     if settings.auth_mode == "test" and not settings.test_mode:  # config already refuses; belt and braces
         raise ConfigError(["AUTH_MODE=test is only allowed when LLS_TEST_MODE=1"])
     clock = clock or RealClock()
@@ -122,16 +130,23 @@ def create_app(
         engine, built_host = build_engine_and_host(settings, clock, ledger)
         host = host or built_host
     host = host or StaticHost(engine)  # injected engine without a host: always ready
+    budget = Budget(store, clock, BudgetConfig.from_settings(settings))
     scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock, gate=host,
                           on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs))
     if isinstance(host, HostController):
         host.running = lambda: scheduler.stats()["running"]
         host.p0_active = lambda: (scheduler.stats()["queued_p0"] > 0
                                   or scheduler.stats()["running"] > scheduler.stats()["running_p1"])
+        host.budget = budget
+        budget.on_cap = host.cap_reached
         if host.ledger is None:  # injected controller (tests): same store, same limits
             host.ledger = ledger
         if hasattr(engine, "on_lost"):
             engine.on_lost = host.host_lost
+
+    def audit(action: str, detail: str) -> None:
+        store.conn.execute("INSERT INTO audit (ts, actor, action, detail) VALUES (?, 'cli', ?, ?)",
+                           (int(clock.wall()), action, detail))
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
@@ -143,14 +158,28 @@ def create_app(
             except Exception:
                 log.warning("reconcile_failed")
 
+        ledger.close_stale()  # wake rows left open by a dead process (the pod is reaped below)
+        with contextlib.suppress(Exception):
+            budget.evaluate()  # month rollover and cap_state at boot
         reaper = asyncio.ensure_future(reap())
+        ticker = asyncio.ensure_future(budget_loop(budget, host, clock))
+        admin_srv = None
+        if admin_socket:
+            try:
+                admin_srv = await admin_socket_mod.serve(admin_socket, admin_socket_mod.commands(host, budget), audit)
+            except OSError as exc:  # the gateway keeps serving; only the CLI power channel is missing
+                log.error("admin_socket_failed type=%s", type(exc).__name__)
         sweeper = asyncio.ensure_future(sweep_loop(store.conn, settings.retention, clock))  # FR-24, AD-34
         try:
             yield
         finally:
-            reaper.cancel()
-            sweeper.cancel()
-            await asyncio.gather(reaper, sweeper, return_exceptions=True)
+            for t in (reaper, sweeper, ticker):
+                t.cancel()
+            await asyncio.gather(reaper, sweeper, ticker, return_exceptions=True)
+            if admin_srv is not None:
+                admin_srv.close()
+                with contextlib.suppress(OSError):
+                    os.unlink(admin_socket)  # type: ignore[arg-type]
             await host.close()
 
     app = Starlette(
@@ -177,5 +206,6 @@ def create_app(
     app.state.limits = Limits(settings, store, clock)
     app.state.scheduler = scheduler
     app.state.ledger = ledger
+    app.state.budget = budget
     app.state.host = host
     return app

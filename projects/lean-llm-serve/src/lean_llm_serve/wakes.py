@@ -66,6 +66,13 @@ class WakeLedger:
             (int(self.clock.wall()), reason, wake_id),
         )
 
+    def close_stale(self) -> int:
+        """Boot: the controller starts asleep, so a wake row still open belongs to a process that died. Close it
+        (reconcile terminates its pod); the seconds up to now stay charged to the meter (fail closed)."""
+        return self.db.execute(
+            "UPDATE wakes SET ended_at = ?, end_reason = 'lost' WHERE ended_at IS NULL", (int(self.clock.wall()),)
+        ).rowcount
+
     def wakes_today(self, key_id: str) -> int:
         """P1 wakes this UTC day triggered by `key_id` (the only enforcement source, AD-7)."""
         start = int(self.clock.wall()) // 86400 * 86400

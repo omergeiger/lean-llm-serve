@@ -46,7 +46,7 @@ def test_p1_while_asleep_gets_503_model_warming_and_triggers_one_wake():
         assert r2.json()["error"]["code"] == "model_warming"
         await clock.advance(1)
         assert sum(call[0] == "create" for call in host.calls) == 1
-        assert (await c.get("/readyz")).json() == {"status": "ok", "engine": "waking"}
+        assert (await c.get("/readyz")).json() == {"status": "ok", "engine": "waking", "budget_warn": False}
         await clock.advance(70)
         assert (await c.get("/readyz")).json()["engine"] == "ready"
         ok = await c.post("/v1/chat/completions", json=BODY, headers=p1("a"))

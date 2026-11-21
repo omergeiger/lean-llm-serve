@@ -137,6 +137,8 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
     st.limits.check_rate(ident)
     prompt_tokens = await st.host.count_tokens(parsed.request.messages)
     st.limits.check_input(ident.tier, prompt_tokens)
+    if (refused := st.budget.refusal(ident.tier)) is not None:  # design 3 step 5: stage before quota and wake limits
+        raise refused
     res = st.limits.reserve(ident, prompt_tokens + parsed.request.max_tokens)
     deadline = started + _timeout_s(request, settings.request_timeout_s)
 
@@ -147,9 +149,18 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
 
     admitted = False  # True once a slot was granted: from then on the engine may have spent GPU time
 
+    async def get_slot() -> Any:
+        """Queue for a slot, then re-check the budget (S17): a request admitted before the cap and queued across it
+        gets budget_cap_reached, not a call into a draining or stopped host."""
+        lease = await st.scheduler.submit(parsed, ident, parsed.session_id)
+        if (refused := st.budget.refusal(ident.tier)) is not None:
+            lease.release()
+            raise refused
+        return lease
+
     async def serve_json() -> JSONResponse:
         nonlocal admitted
-        lease = await st.scheduler.submit(parsed, ident, parsed.session_id)
+        lease = await get_slot()
         admitted = True
         async with lease:
             comp = await st.engine.chat(parsed.request, deadline)
@@ -180,7 +191,7 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
     async def open_stream() -> tuple[Any, Any, Any]:
         # Pull the first delta before answering so early failures are real HTTP errors.
         nonlocal admitted
-        lease = await st.scheduler.submit(parsed, ident, parsed.session_id)
+        lease = await get_slot()
         admitted = True
         agen = st.engine.chat_stream(parsed.request, deadline)
         try:

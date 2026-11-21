@@ -30,6 +30,11 @@ class StaticHost:
     def host_lost(self) -> None:
         return None
 
+    budget: Any = None  # nothing to wake or cap; the chat path still checks the budget stage
+
+    def cap_reached(self) -> None:
+        return None
+
     def wake(self) -> None:
         return None
 

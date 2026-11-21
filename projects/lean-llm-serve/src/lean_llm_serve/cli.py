@@ -1,7 +1,8 @@
 """`lls`: operator CLI (argparse, stdlib only). Runs against the same SQLite file as the service.
 
-Step 2 ships `lls keys create|list|set|revoke|export`, step 5 `lls usage`. Later steps add content,
-budget, engine and alerts subcommands here. A new key's secret is printed once, on stdout;
+Step 2 ships `lls keys ...`, step 5 `lls usage`, step 7 `lls content`, step 8 `lls budget show|set` and
+`lls engine wake|sleep|status` (the latter talk to the running service over the admin socket). Step 9 adds alerts.
+A new key's secret is printed once, on stdout;
 it is stored only as a hash and cannot be shown again.
 """
 
@@ -16,10 +17,12 @@ import sys
 from collections.abc import Mapping, Sequence
 from typing import TextIO
 
-from .app import database_path
+from . import admin_socket
+from .app import admin_socket_path, database_path
 from .auth import KeyManagementError, KeyStore
 from .clock import RealClock
 from .config import ConfigError, load_settings
+from .cost import Budget, BudgetConfig
 from .store import Store
 from .store.retention import checkpoint
 from .wakes import WakeLedger, parse_day
@@ -57,6 +60,16 @@ def _parser() -> argparse.ArgumentParser:
     d = content.add_parser("purge", help="delete content by id or older than a time")
     d.add_argument("id", nargs="?", help="request id (decimal) or chatcmpl- id")
     d.add_argument("--before", help="ISO UTC date or datetime")
+    bud = sub.add_parser("budget", help="month-to-date cost estimate and cap").add_subparsers(dest="action", required=True)
+    b = bud.add_parser("show", help="estimate, budget, stage and cap state for this UTC month")
+    b.add_argument("--json", action="store_true", help="print JSON")
+    bs = bud.add_parser("set", help="set this month's budget in USD (audited); next month starts from BUDGET_MONTHLY_USD")
+    bs.add_argument("usd", type=float)
+    eng = sub.add_parser("engine", help="power the GPU engine host via the running service").add_subparsers(
+        dest="action", required=True)
+    for name, text in (("wake", "start the engine host (refused at the budget cap)"),
+                       ("sleep", "drain and terminate the engine host"), ("status", "engine state and budget stage")):
+        eng.add_parser(name, help=text)
     return p
 
 
@@ -156,6 +169,47 @@ def _usage(args: argparse.Namespace, settings: object, store: Store, out: TextIO
     print(f"awake: P0 {a['p0_s']:.0f} s, P1-only {a['p1_only_s']:.0f} s of {a['p1_allowance_s']:.0f} s allowance", file=out)
 
 
+def _admin(settings: object, cmd: str, out: TextIO, err: TextIO) -> int:
+    """Send one fixed command to the running service. Prints the reply as JSON; exit 1 if it was refused."""
+    try:
+        reply = admin_socket.call(admin_socket_path(settings), cmd)  # type: ignore[arg-type]
+    except admin_socket.AdminUnavailable as exc:
+        print(f"error: {exc}", file=err)
+        return 1
+    if not reply.get("ok"):
+        print(f"error: {reply.get('error')}" + (f": {reply['message']}" if reply.get("message") else ""), file=err)
+        return 1
+    json.dump({k: v for k, v in reply.items() if k != "ok"}, out, indent=2)
+    out.write("\n")
+    return 0
+
+
+def _budget(args: argparse.Namespace, settings: object, store: Store, out: TextIO, err: TextIO) -> int:
+    budget = Budget(store, RealClock(), BudgetConfig.from_settings(settings))
+    if args.action == "show":
+        snap = budget.snapshot()
+        if args.json:
+            json.dump(snap.as_dict(), out, indent=2)
+            out.write("\n")
+        else:
+            state = "CAPPED" if snap.capped else "P1 cutoff" if snap.p1_blocked else "warn" if snap.stage else "ok"
+            print(f"{snap.month} (UTC): ${snap.estimate_usd:.2f} of ${snap.budget_usd:.2f} ({snap.pct:.1f}%), "
+                  f"stage {state}", file=out)
+            print(f"awake {snap.awake_s / 3600:.2f} h over {snap.wakes} wakes ({snap.wake_failures} failed)", file=out)
+        return 0
+    try:
+        old, new = budget.set_budget(args.usd)
+    except ValueError as exc:
+        raise CliError(str(exc)) from None
+    print(f"budget {old:g} -> {new:g} USD for this month (audited)", file=out)
+    try:  # ask the running service to re-evaluate now; without one the next admission does it from the same row
+        reply = admin_socket.call(admin_socket_path(settings), "budget_reload", timeout=10)  # type: ignore[arg-type]
+        print(f"service re-evaluated: stage {reply.get('stage')}, capped {reply.get('capped')}", file=out)
+    except admin_socket.AdminUnavailable as exc:
+        print(f"note: {exc}; the service applies the new budget at its next evaluation", file=err)
+    return 0
+
+
 def _date(ts: int | None) -> str:
     return "-" if ts is None else datetime.datetime.fromtimestamp(ts, datetime.UTC).strftime("%Y-%m-%d")
 
@@ -201,8 +255,12 @@ def main(
     except ConfigError as exc:
         print(exc, file=err)
         return 2
+    if args.group == "engine":
+        return _admin(settings, "engine_" + args.action, out, err)
     store = Store.open(database_path(settings))
     try:
+        if args.group == "budget":
+            return _budget(args, settings, store, out, err)
         if args.group == "usage":
             if args.day:
                 try:
