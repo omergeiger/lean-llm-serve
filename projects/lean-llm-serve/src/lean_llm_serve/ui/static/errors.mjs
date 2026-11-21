@@ -88,8 +88,8 @@ function p0Text(raw) {
       ? `the operator's retention period (${DEFAULT_RETENTION_DAYS} days by default)`
       : `${n} day${n === 1 ? '' : 's'}`;
   return (
-    `Admin key. Your messages and the completed answers in this chat are stored by the service for ${period} ` +
-    `for debugging (stopped or failed answers are not). ${TAIL}`
+    `Admin key. Your messages and answers are stored by the service. Answers the service finished are stored for ${period}, ` +
+    `even if the connection dropped, and an automatic retry may store a second copy. ${TAIL}`
   );
 }
 

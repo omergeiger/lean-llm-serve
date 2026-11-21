@@ -65,13 +65,13 @@ const TAIL = 'Prompts are processed by a third-party GPU provider. This conversa
 test('P0 notice with N = 30', () => {
   assert.equal(
     noticeText('P0', '30'),
-    `Admin key. Your messages and the completed answers in this chat are stored by the service for 30 days for debugging (stopped or failed answers are not). ${TAIL}`,
+    `Admin key. Your messages and answers are stored by the service. Answers the service finished are stored for 30 days, even if the connection dropped, and an automatic retry may store a second copy. ${TAIL}`,
   );
 });
 
 test('P0 notice with N = 1 says 1 day', () => {
   const t = noticeText('P0', '1');
-  assert.match(t, /for 1 day for debugging/);
+  assert.match(t, /stored for 1 day, even if the connection dropped/);
   assert.ok(!t.includes('1 days'));
 });
 
@@ -83,12 +83,12 @@ test('P0 notice with missing or invalid N uses the fallback', () => {
   for (const raw of [undefined, null, '', 'abc', '-1', '99999', '3651', '1.5', ' 7', '07', '1e2', 'NaN', {}]) {
     const t = noticeText('P0', raw);
     assert.match(t, /the operator's retention period \(30 days by default\)/, String(raw));
-    assert.ok(!/ for \d+ days? for debugging/.test(t), String(raw));
+    assert.ok(!/stored for \d+ days?, even/.test(t), String(raw));
   }
 });
 
 test('notice accepts the range 1 to 3650', () => {
-  assert.match(noticeText('P0', '3650'), /for 3650 days for debugging/);
+  assert.match(noticeText('P0', '3650'), /stored for 3650 days, even if the connection dropped/);
   assert.equal(parseDays('3650'), 3650);
   assert.equal(parseDays('3651'), null);
   assert.equal(parseDays('0'), 0);

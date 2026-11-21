@@ -440,6 +440,8 @@ Gate 2 round 2 decisions folded into v4 (closed):
 
 - **E-2 (FR-46, section 9, 2026-11-21, M1.5 Design, clarification inside Approved v5):** the admin (P0) UI notice names messages and answers as stored and shows the configured P0 content-retention days supplied by the server, not a fixed 30 days. Source: human's Gate 1 answer OQ-17 (a) and its security-review condition R-S-1/R-S-2 (design.md 15.10, AD-70). Wording only; no scope, behavior or default change.
 
+- **E-3 (FR-46, section 9, 2026-11-21, M1.5, clarification inside Approved v5):** the admin (P0) UI notice no longer says "stopped or failed turns are not stored". Clarified wording (as shipped in `errors.mjs`): "Your messages and answers are stored by the service. Answers the service finished are stored for N days (N = the configured P0 retention days), even if the connection dropped, and an automatic retry may store a second copy." Reason: if the browser connection drops after the server finished generating, the answer is stored although the page shows nothing, and the automatic retry can store a second copy (threat-model R43, D-U6-1). Wording only; storage behavior, the 30-day default and every other FR-46 sentence are unchanged. FR-46's body text above keeps its original phrase; this erratum governs.
+
 - **v5 approval - 2026-11-21 -** The human approved v5 at Gate 1 and told the PM to fold in the answers without opening a new version. Header set to `Approved v5`. Changes, each from the human's "PRD v5 answers (Gate 1, 2026-11-21)":
   1. FR-35, FR-52: UI served by the gateway under one fixed path (OQ-15 a).
   2. FR-36: key kept in page memory only (OQ-11 a).

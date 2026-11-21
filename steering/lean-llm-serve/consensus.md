@@ -1,30 +1,30 @@
 ## Last Updated
-2026-11-21T10:58:39Z
+2026-11-21T11:09:52Z
 
 ## Current Phase
 Release-ready
 
 ## What We Did This Cycle
-- O7 step 1 (deploy rehearsal) done. Infra-engineer walked deploy/RUNBOOK.md against code, deploy files, .env.example and operator guide; docs-only fixes in RUNBOOK.md, operator-guide.md and .env.example comments. No file under deploy/ other than RUNBOOK.md touched; 5 deploy-file/source problems raised as OQ-A to OQ-E.
-- QA-reviewer ran the local Docker rehearsal (deploy/compose.yaml unchanged, mock engine, loopback, self-signed TLS): /chat, UI security headers, streamed chat, Stop, smoke script (`smoke OK on http://127.0.0.1:61183`) all passed; all containers removed (docker ps empty). Recorded in docs/deploy-rehearsal.md with steps only a real deploy can check.
-- O7 step 2 done. Architect wrote docs/context-tuning.md (KV 52,224 B/token q8_0; configs A-D; recommends B 4x16384 after a first-deploy VRAM check, fallback C). Sources dated 2026-11-21; VRAM overhead, turn counts and speeds are marked estimates. No defaults changed.
-- Token-shape scan clean, no redactions. No code changed this cycle, so no quality gate run.
-- O7 steps 3 (small fixes) and 4 (assumed-decision review brief) remain; "O7 complete" not yet recorded.
+- O7 step 3 (small fixes) done. Backend-engineer reworded the P0 data notice in ui/static/errors.mjs and tests/ui/errors.test.mjs only: messages and answers stored; answers the service finished are stored for N days (server-provided) even if the connection dropped; an automatic retry may store a second copy.
+- Docs-writer updated onboarding.md, design.md 15.4, threat-model.md (R43, R-S-1, D-U6-1), ui-manual-checklist.md; added PRD erratum E-3 (FR-46 clarification, no version change). AD-7 and AD-36 were checked: design.md section 4 already matches the code, no edit needed.
+- QA-reviewer gate: pytest 831 passed, 1 deselected; node UI tests 93/93; ruff check and format clean; token scan clean; only the two allowed code files changed. Smoke script not rerun (UI string and docs only; it passed in the cycle 43 rehearsal). Verdict ADVANCE.
+- Token-shape scan clean, no redactions.
+- O7 step 4 (docs/assumed-decisions-review.md) remains; "O7 complete" not yet recorded.
 - Acknowledged directives: O6, O7, D1, D3, D6, D7, D10
 
 ## Key Decisions
-- Production deploy files stay untouched; findings go to Open Questions per O7.
-- Context tuning is analysis only; recommendation applies after first deploy.
+- The notice N comes from the server config (R-S-2); wording now matches stored-data behavior (AD-78 resolved).
+- E-3 governs FR-46 wording; old phrases in prd.md FR-46 body and threat-model history are left as the record.
 
 ## Next Action
-O7 step 3: reword the admin (P0) data notice in ui/static/errors.mjs and tests/ui/errors.test.mjs per AD-78/R43, update onboarding text, add FR-46 erratum, doc-fix stale AD-7 and AD-36 items; qa-reviewer gate after the code change. Then O7 step 4 (docs/assumed-decisions-review.md). Then O8.
+O7 step 4: architect (with security-engineer for auth, keys, retention, cost decisions) writes docs/assumed-decisions-review.md covering AD-1 to the latest AD excluding those confirmed in Answers, grouped confirm as is / worth a look / risky, one line each with a recommendation; no decision changed. Then record "O7 complete" and set Next Action to O8.
 
 ## Team State
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 and M1.5 complete; O7 steps 1-2 done, 3-4 pending
-Last quality gate: PASS (cycle 41, M1.5 exit gate); no code change in cycle 43
+Build status: M1 and M1.5 complete; O7 steps 1-3 done, 4 pending
+Last quality gate: PASS (cycle 44, notice string change)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -91,6 +91,7 @@ Last quality gate: PASS (cycle 41, M1.5 exit gate); no code change in cycle 43
 - AD-63 (c31): `$ref` that is not a JSON pointer (for example `#name` anchors) is also refused as unsupported_feature, because the cycle check cannot follow it. structured.py.
 - AD-64 (c32, supersedes c31): uvicorn proxy_headers=False set; gateway terminates TLS directly, no proxy in front. __main__.py, tests/unit/test_main_config.py.
 - AD-65 (c34): FR-33 PRD erratum E-1 recorded (session_id not stored in M1); human to confirm or request v5. prd.md section 16.
+- AD-80 (c44): E-3 FR-46 erratum added in prd.md section 16 as the governing wording; FR-46 body text left unchanged as history.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 - AD-66 (c36): M1.5 auto-retry also continues when readiness says `ready`, not only `waking`, with a fresh /readyz fetch before each retry, any other state stops it, and at most about 5 retries per send (R-S-3). design.md 15.6, ADR-0009.
 - AD-67 (c36): M1.5 UI path is `/chat`; new setting `UI_ENABLED` defaults to on. ADR-0008.
