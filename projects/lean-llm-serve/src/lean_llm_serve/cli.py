@@ -1,7 +1,8 @@
 """`lls`: operator CLI (argparse, stdlib only). Runs against the same SQLite file as the service.
 
 Step 2 ships `lls keys ...`, step 5 `lls usage`, step 7 `lls content`, step 8 `lls budget show|set` and
-`lls engine wake|sleep|status` (the latter talk to the running service over the admin socket). Step 9 adds alerts.
+`lls engine wake|sleep|status` (the latter talk to the running service over the admin socket). Step 9 adds
+`lls alerts status` (reads the database) and `lls alerts test` (admin socket).
 A new key's secret is printed once, on stdout;
 it is stored only as a hash and cannot be shown again.
 """
@@ -14,10 +15,11 @@ import json
 import os
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TextIO
 
 from . import admin_socket
+from .alerts import alert_config, alerts_status
 from .app import admin_socket_path, database_path
 from .auth import KeyManagementError, KeyStore
 from .clock import RealClock
@@ -70,6 +72,10 @@ def _parser() -> argparse.ArgumentParser:
     for name, text in (("wake", "start the engine host (refused at the budget cap)"),
                        ("sleep", "drain and terminate the engine host"), ("status", "engine state and budget stage")):
         eng.add_parser(name, help=text)
+    al = sub.add_parser("alerts", help="budget email alerts").add_subparsers(dest="action", required=True)
+    al.add_parser("test", help="send a test email through the running service")
+    a = al.add_parser("status", help="alert settings state (recipient masked) and recent alert records")
+    a.add_argument("--json", action="store_true", help="print JSON")
     return p
 
 
@@ -169,7 +175,7 @@ def _usage(args: argparse.Namespace, settings: object, store: Store, out: TextIO
     print(f"awake: P0 {a['p0_s']:.0f} s, P1-only {a['p1_only_s']:.0f} s of {a['p1_allowance_s']:.0f} s allowance", file=out)
 
 
-def _admin(settings: object, cmd: str, out: TextIO, err: TextIO) -> int:
+def _admin(settings: object, cmd: str, out: TextIO, err: TextIO, succeeded: Callable[[dict], bool] = lambda r: True) -> int:
     """Send one fixed command to the running service. Prints the reply as JSON; exit 1 if it was refused."""
     try:
         reply = admin_socket.call(admin_socket_path(settings), cmd)  # type: ignore[arg-type]
@@ -181,6 +187,20 @@ def _admin(settings: object, cmd: str, out: TextIO, err: TextIO) -> int:
         return 1
     json.dump({k: v for k, v in reply.items() if k != "ok"}, out, indent=2)
     out.write("\n")
+    return 0 if succeeded(reply) else 1
+
+
+def _alerts_status(args: argparse.Namespace, settings: object, store: Store, out: TextIO) -> int:
+    rep = alerts_status(store.conn, alert_config(settings), RealClock().wall())  # type: ignore[arg-type]
+    if args.json:
+        json.dump(rep, out, indent=2)
+        out.write("\n")
+        return 0
+    print(f"alerts: {rep['state']} (sender {rep['sender']}, to {', '.join(rep['to']) or '-'})", file=out)
+    for r in rep["alerts"]:
+        extra = f" last_error={r['last_error']}" if r["last_error"] else ""
+        cov = f" (covered by {r['covered_by']}%)" if r["covered_by"] else ""
+        print(f"{r['month']} {r['stage']:>3}%  {r['state']:<8} attempts={r['attempts']}{extra}{cov}", file=out)
     return 0
 
 
@@ -257,8 +277,12 @@ def main(
         return 2
     if args.group == "engine":
         return _admin(settings, "engine_" + args.action, out, err)
+    if args.group == "alerts" and args.action == "test":
+        return _admin(settings, "alerts_test", out, err, succeeded=lambda reply: bool(reply.get("sent")))
     store = Store.open(database_path(settings))
     try:
+        if args.group == "alerts":
+            return _alerts_status(args, settings, store, out)
         if args.group == "budget":
             return _budget(args, settings, store, out, err)
         if args.group == "usage":

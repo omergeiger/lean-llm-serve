@@ -16,6 +16,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from . import admin_socket as admin_socket_mod
+from .alerts import Alerts, Sender, build_alerts
 from .api.admin import admin_usage
 from .api.chat import chat_completions
 from .api.health import healthz, readyz
@@ -117,6 +118,7 @@ def create_app(
     store: Store | None = None,
     host: Any = None,
     admin_socket: str | None = None,
+    alert_sender: Sender | None = None,
 ) -> Starlette:
     """`admin_socket`: path of the local admin Unix socket (the CLI power and budget channel); None disables it."""
     if settings.auth_mode == "test" and not settings.test_mode:  # config already refuses; belt and braces
@@ -131,6 +133,8 @@ def create_app(
         host = host or built_host
     host = host or StaticHost(engine)  # injected engine without a host: always ready
     budget = Budget(store, clock, BudgetConfig.from_settings(settings))
+    alerts: Alerts = build_alerts(settings, store, clock, alert_sender)  # S22: a lax password file fails startup
+    budget.on_stage = alerts.on_stage
     scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock, gate=host,
                           on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs))
     if isinstance(host, HostController):
@@ -161,12 +165,13 @@ def create_app(
         ledger.close_stale()  # wake rows left open by a dead process (the pod is reaped below)
         with contextlib.suppress(Exception):
             budget.evaluate()  # month rollover and cap_state at boot
+        alerts.resume()  # unsent alert rows of this month (crash or failure before delivery)
         reaper = asyncio.ensure_future(reap())
         ticker = asyncio.ensure_future(budget_loop(budget, host, clock))
         admin_srv = None
         if admin_socket:
             try:
-                admin_srv = await admin_socket_mod.serve(admin_socket, admin_socket_mod.commands(host, budget), audit)
+                admin_srv = await admin_socket_mod.serve(admin_socket, admin_socket_mod.commands(host, budget, alerts), audit)
             except OSError as exc:  # the gateway keeps serving; only the CLI power channel is missing
                 log.error("admin_socket_failed type=%s", type(exc).__name__)
         sweeper = asyncio.ensure_future(sweep_loop(store.conn, settings.retention, clock))  # FR-24, AD-34
@@ -180,6 +185,7 @@ def create_app(
                 admin_srv.close()
                 with contextlib.suppress(OSError):
                     os.unlink(admin_socket)  # type: ignore[arg-type]
+            await alerts.close()
             await host.close()
 
     app = Starlette(
@@ -207,5 +213,6 @@ def create_app(
     app.state.scheduler = scheduler
     app.state.ledger = ledger
     app.state.budget = budget
+    app.state.alerts = alerts
     app.state.host = host
     return app

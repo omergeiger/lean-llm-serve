@@ -85,10 +85,16 @@ def p_deployment_id(s: str) -> str:
     return s
 
 
+_ADDRESS_RE = re.compile(r"[^\s<>,;\"()\\\x00-\x1f\x7f-\U0010ffff@]+@[^\s<>,;\"()\\\x00-\x1f\x7f-\U0010ffff@]+")
+
+
 def p_address_list(s: str) -> tuple[str, ...]:
     if "\r" in s or "\n" in s:
         raise ValueError("must not contain CR or LF")
-    return p_csv()(s)
+    addrs = p_csv()(s)
+    if not all(_ADDRESS_RE.fullmatch(a) for a in addrs):  # plain addr@host only: no display names, no control chars
+        raise ValueError("must be comma-separated plain addresses like name@example.com")
+    return addrs
 
 
 # ---- the variable table: name, default (None = required), parser ----------------------------
@@ -276,6 +282,8 @@ def _cross_check(v: dict[str, Any], errors: list[str], warnings: list[str]) -> N
         if host not in LOOPBACK_HOSTS:
             warnings.append("ENGINE_URL is plain http to a non-loopback host: the engine key travels unencrypted "
                             "(acceptable only on a private network)")
+    if len(v["ALERT_EMAIL_FROM"]) > 1:
+        errors.append("ALERT_EMAIL_FROM: must be one address")
     if v["ALERT_EMAIL_TO"] and not (v["SMTP_HOST"] and v["ALERT_EMAIL_FROM"]):
         warnings.append("ALERT_EMAIL_TO is set but SMTP_HOST or ALERT_EMAIL_FROM is missing: alerts misconfigured")
 

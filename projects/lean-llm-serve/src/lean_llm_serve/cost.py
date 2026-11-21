@@ -14,8 +14,9 @@ At the cap (GQ-9 A): `refusal` returns `budget_cap_reached` for every tier with 
 next UTC month, `cap_state` is persisted, and `on_cap` is called on every evaluation while capped so the host
 controller drains and terminates the pod (S17). The gateway itself stays up. No wake override exists.
 
-Seam for step 9 (alerts): `on_stage` is called once per stage newly reached in a month, after `meter.stage`
-is raised. Raising the budget never lowers `meter.stage`, so a stage never repeats inside a month.
+Alerts (step 9): the `alerts` rows are inserted in the same transaction that raises `meter.stage`, then `on_stage`
+is called once per stage newly reached in a month (it only wakes the sender; it never blocks).
+Raising the budget never lowers `meter.stage`, so a stage never repeats inside a month.
 """
 
 from __future__ import annotations
@@ -139,11 +140,37 @@ class Budget:
         if row["cap_state"] != cap_state:
             self.db.execute("UPDATE meter SET cap_state = ? WHERE month = ?", (cap_state, snap.month))
         if snap.stage > row["stage"]:
-            self.db.execute("UPDATE meter SET stage = ? WHERE month = ?", (snap.stage, snap.month))
-            self._call(self.on_stage, StageCrossing(snap.month, snap.stage, snap.estimate_usd, snap.budget_usd))
+            try:
+                self._record_stage(snap, row["stage"])
+            except Exception as exc:  # S25: the alert record must never stop the cap or the pod termination below
+                log.error("stage_record_failed stage=%s error=%s", snap.stage, type(exc).__name__)  # retried next evaluation
+            else:
+                self._call(self.on_stage, StageCrossing(snap.month, snap.stage, snap.estimate_usd, snap.budget_usd))
         if snap.capped:
             self._call(self.on_cap)
         return snap
+
+    def _record_stage(self, snap: Snapshot, old_stage: int) -> None:
+        """Raise `meter.stage` and insert the alert rows in ONE transaction (T36): no crash window between them.
+
+        Every configured stage in (old, new] gets a row; the highest is the one to email, lower ones are
+        `covered_by` it. INSERT OR IGNORE on (month, stage): a stage never repeats inside a month.
+        """
+        cfg = self.cfg
+        crossed = [p for p in (cfg.warn_pct, cfg.cutoff_pct, cfg.cap_pct) if old_stage < p <= snap.stage]
+        now = int(self.clock.wall())
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute("UPDATE meter SET stage = ? WHERE month = ?", (snap.stage, snap.month))
+            for p in crossed:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO alerts (month, stage, crossed_at, estimate_usd, budget_usd, covered_by)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (snap.month, p, now, snap.estimate_usd, snap.budget_usd, snap.stage if p < snap.stage else None))
+            self.db.execute("COMMIT")
+        except BaseException:
+            self.db.execute("ROLLBACK")
+            raise
 
     @staticmethod
     def _call(hook: Callable[..., None] | None, *args: Any) -> None:

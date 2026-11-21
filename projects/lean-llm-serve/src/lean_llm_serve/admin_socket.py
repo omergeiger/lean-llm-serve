@@ -28,7 +28,7 @@ from .errors import ApiError
 
 log = logging.getLogger("lean_llm_serve.admin")
 
-COMMANDS = ("engine_wake", "engine_sleep", "engine_status", "budget_reload")
+COMMANDS = ("engine_wake", "engine_sleep", "engine_status", "budget_reload", "alerts_test")
 MAX_LINE = 1024
 READ_TIMEOUT_S = 5.0
 Handler = Callable[[], Awaitable[dict[str, Any]]]
@@ -44,7 +44,7 @@ def peer_uid(sock: socket.socket) -> int | None:
         return None
 
 
-def commands(host: Any, budget: Any) -> dict[str, Handler]:
+def commands(host: Any, budget: Any, alerts: Any = None) -> dict[str, Handler]:
     """The fixed command table. Power actions go through the live controller (single-flight, budget check)."""
 
     async def engine_wake() -> dict[str, Any]:
@@ -61,8 +61,14 @@ def commands(host: Any, budget: Any) -> dict[str, Handler]:
     async def budget_reload() -> dict[str, Any]:
         return budget.evaluate().as_dict()
 
-    return {"engine_wake": engine_wake, "engine_sleep": engine_sleep, "engine_status": engine_status,
-            "budget_reload": budget_reload}
+    async def alerts_test() -> dict[str, Any]:
+        return await alerts.send_test()  # {"sent": bool, "error"?: class name}; never the address or a server reply
+
+    table = {"engine_wake": engine_wake, "engine_sleep": engine_sleep, "engine_status": engine_status,
+             "budget_reload": budget_reload}
+    if alerts is not None:
+        table["alerts_test"] = alerts_test
+    return table
 
 
 def _bind(path: str) -> socket.socket:

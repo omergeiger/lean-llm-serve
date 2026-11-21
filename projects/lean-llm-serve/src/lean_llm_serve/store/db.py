@@ -107,6 +107,23 @@ MIGRATIONS: tuple[str, ...] = (
         cap_state  TEXT NOT NULL DEFAULT '' CHECK (cap_state IN ('', 'capped'))
     );
     """,
+    # 6: budget alert records (FR-34, design 7.2), one row per (month, stage), inserted in the same transaction
+    # that raises `meter.stage`. `covered_by` is set on a lower stage crossed in the same jump as a higher one
+    # (that stage's email covers it); only error class names go in `last_error`.
+    """
+    CREATE TABLE alerts (
+        month        TEXT NOT NULL,
+        stage        INTEGER NOT NULL,
+        crossed_at   INTEGER NOT NULL,
+        estimate_usd REAL NOT NULL,
+        budget_usd   REAL NOT NULL,
+        sent_at      INTEGER,
+        attempts     INTEGER NOT NULL DEFAULT 0,
+        last_error   TEXT NOT NULL DEFAULT '',
+        covered_by   INTEGER,
+        PRIMARY KEY (month, stage)
+    );
+    """,
 )
 
 
