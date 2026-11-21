@@ -1,29 +1,30 @@
 ## Last Updated
-2026-11-21T11:12:32Z
+2026-11-21T11:16:25Z
 
 ## Current Phase
 Define
 
 ## What We Did This Cycle
-- O7 step 4 done. Architect wrote docs/assumed-decisions-review.md: AD-1 to AD-80 minus human-confirmed AD-9, AD-21, AD-31, AD-66 to AD-70 (72 ADs): 62 confirm as is, 7 worth a look (AD-20, 23, 42, 48, 57, 60, 63), 3 risky (AD-29 RunPod data-center pin unverified, AD-47 cert expiry only checked by hand, AD-51 silent cron renewal, tied to OQ-C). No decision changed; security angle reviewed by the architect.
-- Token-shape scan clean over projects, auto-outputs docs and consensus; no redactions.
-- O7 complete (steps 1-4 done: deploy rehearsal, context-tuning study, small fixes, review brief; qa gate passed in cycle 44, docs-only this cycle). Open Questions OQ-A to OQ-G remain for the human; they do not block.
-- Current Phase set to Define for O8.
-- Acknowledged directives: O6, O7, O8 (starting), D1, D3, D6, D7, D10
+- O8 started. Product-manager wrote PRD v6 (Draft): PRD v5 plus M2 scope (memory with session_id storage, tool calls, web search, local tools, MCP, agent loops, multi-agent; agentic TextAuditAI first target). M1 and M1.5 requirements unchanged; every M2 feature off by default. New: FR-54..76, NFR-21..26, US-18..25, SM-11..15, A-14..18, OQ-18..25.
+- Architect review round 1 (feasibility): R-A-21..30 in the PRD Review Log (3 High: gateway memory NFR-26, run token limit FR-64, run clock vs cold start; no ADR superseded, amendments only for ADR-0001 size and ADR-0007 notes retention).
+- Security-engineer review round 1: R-S-14..27 in the Review Log (6 High: fetch SSRF, prompt-injection controls, MCP isolation, MCP supply chain, session isolation and deletion, P1 "not stored" promise vs session_id).
+- The 3-sub-agent cap was reached, so the PM's one-time answers and the Gate 1 submission move to cycle 47.
+- Token-shape scan clean; no redactions.
+- Acknowledged directives: O6, O8, D1, D2, D3, D6, D9, D10
 
 ## Key Decisions
-- Assumed-decision review brief is advisory only; every AD stays as recorded unless the human answers otherwise.
-- O7 is closed without a Loop Signal (done is not written under O7).
+- Reviews are comments only; no PRD change request and no ADR superseded. Both reviewers' comments are Pending for the PM (AP1: one reply each).
+- Review round 1 of 2 used (before first submission); the M2a/M2b split stays an Open Question, not a decision.
 
 ## Next Action
-O8: product-manager writes PRD v6 (PRD v5 plus M2 scope per D9, agentic multi-turn TextAuditAI first target; reads TextAuditAI per D8; flags external paid services, credentials, closed-model APIs and cloud actions as Open Questions; proposes an M2a/M2b split as an Open Question if too large). Then one review round each from the architect and security-engineer (AP2), PM answers once, marks v6 Awaiting approval, raises Gate 1 and ends with Loop Signal: block - awaiting PRD approval. No design, no code.
+O8 cycle 47: product-manager answers each of R-A-21..30 and R-S-14..27 once with a one-line reason (accept and revise, or reject), revises PRD v6 accordingly, marks it `Awaiting approval`, and closes the cycle with short product Open Questions (OQ-18..25, with options and recommendation) and `## Loop Signal: block - awaiting PRD approval`. No design, no code.
 
 ## Team State
-Phase gates: Gate 1 (PRD) = approved v5 (v6 pending) | Gate 2 (Design) = approved (M1 and M1.5)
-Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
+Phase gates: Gate 1 (PRD) = approved v5 (v6 not yet submitted) | Gate 2 (Design) = approved (M1 and M1.5)
+Review ledger: PRD v6 (Draft) | review round 1/2 (architect and security done) | disputes: none (R-A-21..30 and R-S-14..27 pending PM reply, first raised cycle 46)
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 and M1.5 complete; O7 complete
-Last quality gate: PASS (cycle 44, notice string change)
+Build status: M1 and M1.5 complete; O7 complete; M2 not started
+Last quality gate: PASS (cycle 44, notice string change); no code changed since
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
