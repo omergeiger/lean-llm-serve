@@ -167,8 +167,16 @@ Do these once, with the admin key, watching the RunPod console. The adapter was 
 5. **Engine surface.** While awake, open the pod's proxy URL (`https://<pod-id>-8080.proxy.runpod.net`) from your Mac: `/health` and `/v1/models` answer; `POST /v1/chat/completions`, `/slots`, `/props` and `/metrics` must not answer without a key (401 or 404). The per-wake key is known only to the gateway.
 6. **Streaming usage.** Send a streamed request through the gateway; the final chunk should carry token usage. If not, the gateway counts tokens itself (tested); note it.
 7. **Fit and speed.** Check VRAM in the console (the plan expects about 21.5 to 22 of 24 GB with 4 slots). If the pod fails with an out-of-memory error, set `ENGINE_SLOTS=3` and `P1_MAX_SLOTS=2` (it must stay below `ENGINE_SLOTS`) and change `--parallel 3 --ctx-size 24576` in `deploy/targets/runpod-engine/entrypoint.sh`, rebuild and republish the engine image (step 5), update `ENGINE_IMAGE`. Measure tokens per second and cold-start time from a few requests and write them down. Check whether RunPod offers a pod-side lifetime limit; if so, set it to 8 hours (`HOST_MAX_UPTIME_H`).
-8. `docker compose exec gateway lls engine sleep`. In the RunPod console confirm no pod remains. The meter and the console balance should agree to within cents (`lls usage`).
-9. Week one: check the Oracle instance metrics against the idle-reclaim thresholds.
+8. **Speed measurements (NFR-3, NFR-4; PRD A-10 says these are estimates until measured here).** Write the numbers in your notes; if one misses its target, raise a PRD change request, do not tune around it.
+   - **llama-bench (raw tokens per second).** In the RunPod console open the pod's web terminal and run, with the model path from the start script (`/workspace/...`, the file named in `MODEL_FILE`):
+     ```
+     /app/llama-bench -m /workspace/<MODEL_FILE> -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -p 1600 -n 256 -r 3
+     ```
+     Record `pp1600` (prompt) and `tg256` (generation) tokens per second. NFR-3 needs at least 30 generated tokens per second for one request. The running server already holds most of the 24 GB, so the bench may fail with out of memory; if it does, or if `/app/llama-bench` is not in the image, do not install anything: use the end-to-end number below instead and note that llama-bench was skipped.
+   - **End-to-end generation speed (always do this one).** With the pod warm and no other traffic, send one request with `"max_tokens": 256` through the gateway and divide `usage.completion_tokens` by the wall-clock seconds (`curl -w '%{time_total}'`). Do three runs and keep the median. Repeat with `"stream": true` and note the time to the first chunk (`%{time_starttransfer}`); the NFR-4 target is 2 s or less at p95 for P0, and 10 s or less for a 256-token JSON answer.
+   - **Cold-start timing (create to ready).** Starting from asleep (`lls engine status` shows asleep), run `date +%s; docker compose exec gateway lls engine wake` and, in a second terminal, poll `until curl -fsS https://<public-ip>/readyz | grep -Eq '"engine": ?"ready"'; do sleep 5; done; date +%s`. The difference is the cold start. Time the first wake (model download) and the first wake after that (model already on the volume) separately; only the second is the everyday number. Compare it with the 1.5 to 4 minute estimate in step 1 and with `WAKE_TIMEOUT_S`.
+9. `docker compose exec gateway lls engine sleep`. In the RunPod console confirm no pod remains. The meter and the console balance should agree to within cents (`lls usage`).
+10. Week one: check the Oracle instance metrics against the idle-reclaim thresholds.
 
 ## 9. Everyday operation
 

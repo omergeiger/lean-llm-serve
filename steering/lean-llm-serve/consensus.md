@@ -1,30 +1,29 @@
 ## Last Updated
-2026-11-21T05:09:43Z
+2026-11-21T05:22:55Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Step 11 finished. Infra-engineer wrote deploy/targets/oci-a1-gateway (production compose, one-shot certbot by digest, renew.sh, deploy-hook.sh, .env.example), deploy/targets/runpod-engine (wrapper Dockerfile, entrypoint.sh with sha256 check, llama.cpp flags) and deploy/RUNBOOK.md (written, never applied).
-- Security-engineer: no blockers; added runpod startup validation in app.py (digest-pinned image, model repo/file/sha256 required) with a test, --proto-redir, runbook fixes; threat-model.md section 13, R32-R37, RunPod policy check recorded as a go-live blocker (T26).
-- QA-reviewer: `.venv/bin/python -m pytest -q` -> 489 passed in 4.23s; `.venv/bin/ruff check .` -> All checks passed!; token scan clean; leanness 10/12. Step 11 complete, ADVANCE; engine and gateway image builds not run, live-server smoke not run.
-- Architect not run. Token-shape scan: clean, no redactions.
+- Step 12 finished. Architect: ADR-0003 implementation note and build-plan refresh (AD-51, steps 12-13 scoped). Backend-engineer: tests/replay (9 tests: debate, audit, tutor shapes on the mock engine with a fake clock), tests/smoke.sh, RUNBOOK step 8 (llama-bench, tokens/s, cold-start timing); gateway image built locally (212MB, not pushed).
+- QA-reviewer: `.venv/bin/python -m pytest -q` -> 498 passed in 4.52s; `.venv/bin/ruff check .` -> All checks passed!; smoke OK, no leftover processes; token scan clean; leanness 12/12. Step 12 ADVANCE; docs gate items deferred to step 13.
+- Security-engineer not run (no public surface change). Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Cert renewal uses a cron-run one-shot certbot container instead of a systemd timer (leaner, no unit); ADR-0003 and build-plan need a one-line note (step 12).
-- Engine wrapper image must be published to a public registry by the human; model repo/file/hash left blank in .env.example on purpose.
+- P1 fairness is a cap of one running P1 request per key, oldest eligible first (not round-robin); tests assert that.
+- NFR-3 and NFR-4 stay unmeasured until the human runs RUNBOOK step 8 on RunPod.
 
 ## Next Action
-Step 12: architect first (add cron-vs-systemd note to build-plan and ADR-0003 as an implementation note, refresh plan), backend-engineer builds the replay harness for the three app shapes on the mock engine with tests, plus a runbook step for llama-bench and cold-start timing and a live-server smoke; security-engineer if public surface touched; QA gates. Then step 13 docs (api.md, operator-guide.md, onboarding.md, FR/NFR-to-test table).
+Step 13: docs-writer writes docs/api.md, docs/operator-guide.md (incl. cert renewal), docs/onboarding.md (third-party GPU disclosure, "not stored by the service") and the FR/NFR-to-test table; architect first to refresh the plan and fix design.md stale items (usage_daily.wakes, meter) and the smoke path in build-plan section 8; security-engineer checks the disclosure wording; QA gates the full MVP and advances to Harden.
 
 ## Team State
-Steps 1-11 done and gated; step 11 image builds unverified (cheap gateway build to check at step 12). No blockers, no disputes. Docker reachable.
+Steps 1-12 done and gated; gateway image builds locally; engine image build unverified. No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-11: done | step 12: not started | step 13: not started
-Last quality gate: PASS on code/tests/lint (cycle 26, 489 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled steps 12-13)
+Build status: steps 1-12: done | step 13: not started
+Last quality gate: PASS on code/tests/lint (cycle 27, 498 passed); items 4 and 7 deferred: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (step 13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -76,6 +75,7 @@ Last quality gate: PASS on code/tests/lint (cycle 26, 489 passed); FAIL items: d
 - AD-49 (c25): image sets no LISTEN_HOST (loopback default); compose sets 0.0.0.0 with loopback-only publish; hashes cover cp312 manylinux x86_64/aarch64 only; no image HEALTHCHECK. deploy/Dockerfile, deploy/compose.yaml.
 - AD-50 (c26): runpod host startup refuses unless ENGINE_IMAGE is repo@sha256:<64 hex> and MODEL_HF_REPO, MODEL_FILE, MODEL_SHA256 are valid. app.py.
 - AD-51 (c26): cert renewal via cron one-shot certbot, no systemd timer; LLS_PUBLISH_ADDR and LLS_SECRETS_DIR are compose-only variables. deploy/targets/oci-a1-gateway.
+- AD-52 (c27): smoke script at tests/smoke.sh; replay fairness asserted as the per-key cap of one running P1 request.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions
