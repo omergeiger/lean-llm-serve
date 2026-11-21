@@ -105,18 +105,19 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
     recorded = False
 
     def rec(status: str, *, error_code: str | None = None, stream: bool = False, prompt: int = 0,
-            completion: int = 0, wait_ms: int = 0) -> None:
+            completion: int = 0, wait_ms: int = 0) -> int | None:
         """FR-23: one metadata row per authenticated request, once. A write failure never fails the request."""
         nonlocal recorded
         if recorded:
-            return
+            return None
         recorded = True
         try:
-            st.ledger.record_request(ident.key_id, ident.tier, status, error_code=error_code, stream=stream,
+            return st.ledger.record_request(ident.key_id, ident.tier, status, error_code=error_code, stream=stream,
                                      prompt_tokens=prompt, completion_tokens=completion, queue_wait_ms=wait_ms,
                                      duration_ms=int((clock.now() - started) * 1000))
         except Exception:
             log.warning("request_record_failed")
+            return None
 
     box["rec"] = rec
     raw = await guard.read_body(request, settings.max_body_bytes)
@@ -140,6 +141,10 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
     deadline = started + _timeout_s(request, settings.request_timeout_s)
 
     cid, created, model = "chatcmpl-" + secrets.token_hex(12), int(time.time()), parsed.request.model
+
+    def messages_json() -> str:
+        return json.dumps(parsed.request.messages)
+
     admitted = False  # True once a slot was granted: from then on the engine may have spent GPU time
 
     async def serve_json() -> JSONResponse:
@@ -151,7 +156,9 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
         res.settle(comp.usage.total_tokens)
         if parsed.request.json_schema is not None:
             validate_output(comp.text, parsed.request.json_schema)  # FR-3: never a success with invalid JSON
-        rec("ok", prompt=comp.usage.prompt_tokens, completion=comp.usage.completion_tokens, wait_ms=lease.queue_wait_ms)
+        rid = rec("ok", prompt=comp.usage.prompt_tokens, completion=comp.usage.completion_tokens,
+                  wait_ms=lease.queue_wait_ms)
+        st.ledger.record_content(rid, ident.key_id, ident.tier, cid, messages_json(), comp.text)
         return JSONResponse(
             {
                 "id": cid,
@@ -214,8 +221,10 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
         streamed = 0  # text deltas sent (about one token each); used if the stream ends without usage
         final: Usage | None = None
         done = False
+        text: list[str] = []  # P0 only: P1 text is never buffered (SM-7)
 
     state = _StreamState()
+    keep_text = ident.tier == "P0"
 
     async def finish() -> None:
         """Free the slot and settle the quota reservation to what was produced. Idempotent.
@@ -229,8 +238,10 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
         state.done = True
         res.settle(state.final.total_tokens if state.final else prompt_tokens + state.streamed)
         u = state.final
-        rec("ok" if u else "client_gone", stream=True, prompt=u.prompt_tokens if u else prompt_tokens,
+        rid = rec("ok" if u else "client_gone", stream=True, prompt=u.prompt_tokens if u else prompt_tokens,
             completion=u.completion_tokens if u else state.streamed, wait_ms=lease.queue_wait_ms)
+        if u and keep_text:
+            st.ledger.record_content(rid, ident.key_id, ident.tier, cid, messages_json(), "".join(state.text))
         lease.release()
         with contextlib.suppress(Exception):
             await agen.aclose()
@@ -249,6 +260,8 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
             while True:
                 if delta.text:
                     state.streamed += 1
+                    if keep_text:
+                        state.text.append(delta.text)
                     yield chunk({"content": delta.text})
                 if delta.finish_reason:
                     state.final = delta.usage

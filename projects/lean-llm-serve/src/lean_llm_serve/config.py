@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import tomllib
 from collections.abc import Callable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
@@ -254,6 +255,7 @@ def load_settings(env: Mapping[str, str]) -> Settings:
 
     if not errors:
         _cross_check(values, errors, warnings)
+        values["RETENTION"] = load_retention(values["RETENTION_TIER_FILE"], errors)
     if errors:
         raise ConfigError(errors)
     return Settings(values, warnings, test_mode)
@@ -276,3 +278,50 @@ def _cross_check(v: dict[str, Any], errors: list[str], warnings: list[str]) -> N
                             "(acceptable only on a private network)")
     if v["ALERT_EMAIL_TO"] and not (v["SMTP_HOST"] and v["ALERT_EMAIL_FROM"]):
         warnings.append("ALERT_EMAIL_TO is set but SMTP_HOST or ALERT_EMAIL_FROM is missing: alerts misconfigured")
+
+
+DEFAULT_RETENTION: Mapping[str, tuple[int, int]] = MappingProxyType({"P0": (30, 30), "P1": (0, 30)})
+
+
+def load_retention(path: str, errors: list[str]) -> Mapping[str, tuple[int, int]]:
+    """Tier -> (content_days, metadata_days) (FR-24, S7). Fails closed: every problem is a startup error that
+    names the field, never the file contents. P1 content_days is fixed at 0 (AD-32)."""
+    if not path:
+        return DEFAULT_RETENTION
+    try:
+        with open(os.path.expanduser(path), "rb") as fh:
+            data = tomllib.load(fh)
+    except OSError:
+        errors.append("RETENTION_TIER_FILE: cannot read the file")
+        return DEFAULT_RETENTION
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        errors.append("RETENTION_TIER_FILE: invalid TOML")
+        return DEFAULT_RETENTION
+    tiers = data.get("tiers")
+    if not isinstance(tiers, dict):
+        errors.append("RETENTION_TIER_FILE: [tiers] table is required")
+        return DEFAULT_RETENTION
+    for extra in sorted(set(tiers) - {"P0", "P1"}):
+        errors.append(f"RETENTION_TIER_FILE: unknown tier {extra[:16]!r} (only P0 and P1)")
+    out: dict[str, tuple[int, int]] = {}
+    for tier in ("P0", "P1"):
+        row = tiers.get(tier)
+        if not isinstance(row, dict):
+            errors.append(f"RETENTION_TIER_FILE: tiers.{tier} is required")
+            continue
+        vals: dict[str, int] = {}
+        for field, lo in (("content_days", 0), ("metadata_days", 1)):
+            v = row.get(field)
+            if v is None:
+                errors.append(f"RETENTION_TIER_FILE: tiers.{tier}.{field} is required")
+            elif isinstance(v, bool) or not isinstance(v, int):
+                errors.append(f"RETENTION_TIER_FILE: tiers.{tier}.{field} must be an integer")
+            elif not lo <= v <= 90:
+                errors.append(f"RETENTION_TIER_FILE: tiers.{tier}.{field} must be in [{lo}, 90]")
+            else:
+                vals[field] = v
+        if tier == "P1" and vals.get("content_days", 0) != 0:
+            errors.append("RETENTION_TIER_FILE: tiers.P1.content_days must be 0 (P1 content is never stored)")
+        if len(vals) == 2:
+            out[tier] = (vals["content_days"], vals["metadata_days"])
+    return MappingProxyType(out) if len(out) == 2 else DEFAULT_RETENTION

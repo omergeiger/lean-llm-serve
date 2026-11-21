@@ -82,6 +82,19 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX requests_ts ON requests (ts);
     """,
+    # 4: P0 request content (FR-24). Only P0 rows can exist: the write path refuses P1 (SM-7). The sweeper
+    # (store/retention.py) is the only deleter; `lls content purge` is the operator's early delete.
+    """
+    CREATE TABLE content (
+        request_id  INTEGER PRIMARY KEY,
+        ts          INTEGER NOT NULL,
+        key_id      TEXT NOT NULL,
+        response_id TEXT NOT NULL UNIQUE,
+        messages    TEXT NOT NULL,
+        completion  TEXT NOT NULL
+    );
+    CREATE INDEX content_ts ON content (ts);
+    """,
 )
 
 

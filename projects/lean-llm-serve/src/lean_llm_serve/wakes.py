@@ -11,12 +11,16 @@ Day = UTC day of the injected clock's wall time.
 from __future__ import annotations
 
 import datetime
+import logging
+from collections.abc import Mapping
 
 from .clock import Clock
+from .config import DEFAULT_RETENTION
 from .limits import seconds_to_utc_midnight, utc_day
 from .store import Store
 
-REQUESTS_KEEP_DAYS = 30  # retention of the `requests` metadata table
+log = logging.getLogger("lean_llm_serve")
+
 REQUESTS_MAX_PER_KEY_DAY = 20000  # recorded rows per key per UTC day (bounds table growth from a spamming valid key)
 
 
@@ -28,10 +32,11 @@ def parse_day(day: str) -> str:
 
 
 class WakeLedger:
-    def __init__(self, store: Store, clock: Clock) -> None:
+    def __init__(self, store: Store, clock: Clock, retention: Mapping[str, tuple[int, int]] | None = None) -> None:
         self.db, self.clock = store.conn, clock
+        self.retention = retention if retention is not None else DEFAULT_RETENTION
         self._rows: dict[tuple[str, str], int] = {}  # (key_id, day) -> rows recorded since start
-        self._pruned_day = ""
+        self._rows_day = ""
 
     def _day(self) -> str:
         return utc_day(self.clock.wall())
@@ -105,24 +110,40 @@ class WakeLedger:
 
     def record_request(self, key_id: str, tier: str, status: str, *, error_code: str | None = None,
                        stream: bool = False, prompt_tokens: int = 0, completion_tokens: int = 0,
-                       queue_wait_ms: int = 0, duration_ms: int = 0) -> None:
-        """One metadata row per request of any tier (FR-23). Never content. Bounded: per-key daily row cap,
-        30-day retention (pruned once per UTC day)."""
+                       queue_wait_ms: int = 0, duration_ms: int = 0) -> int | None:
+        """One metadata row per request of any tier (FR-23). Never content. Returns the new row id, or None when
+        the per-key daily row cap skipped it. Deletion belongs to the retention sweeper (AD-34)."""
         day = self._day()
         n = self._rows.get((key_id, day), 0)
-        if n >= REQUESTS_MAX_PER_KEY_DAY:
-            return
-        if self._pruned_day != day:
-            self._pruned_day = day
+        if self._rows_day != day:
+            self._rows_day = day
             self._rows = {}
-            self.db.execute("DELETE FROM requests WHERE ts < ?", (int(self.clock.wall()) - REQUESTS_KEEP_DAYS * 86400,))
+            n = 0
+        if n >= REQUESTS_MAX_PER_KEY_DAY:
+            return None
         self._rows[(key_id, day)] = n + 1
-        self.db.execute(
+        cur = self.db.execute(
             "INSERT INTO requests (ts, key_id, tier, status, error_code, stream, prompt_tokens, completion_tokens,"
             " queue_wait_ms, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (int(self.clock.wall()), key_id, tier, status, error_code, int(stream), prompt_tokens, completion_tokens,
              queue_wait_ms, duration_ms),
         )
+        return int(cur.lastrowid or 0)
+
+    def record_content(self, request_id: int | None, key_id: str, tier: str, response_id: str, messages: str,
+                       completion: str) -> None:
+        """P0 content of a successful request (FR-24). The tier check lives here so no caller can store P1
+        content (SM-7). A write failure is logged without any body and never fails the request."""
+        if request_id is None or tier != "P0" or self.retention["P0"][0] <= 0:
+            return
+        try:
+            self.db.execute(
+                "INSERT INTO content (request_id, ts, key_id, response_id, messages, completion)"
+                " VALUES (?, (SELECT ts FROM requests WHERE id = ?), ?, ?, ?, ?)",
+                (request_id, request_id, key_id, response_id, messages, completion),
+            )
+        except Exception:
+            log.warning("content_record_failed")
 
     def report(self, day: str | None = None, p1_allowance_s: float | None = None) -> dict:
         """Usage for one UTC day: per-key figures, awake split and wake counts (all read from the tables)."""

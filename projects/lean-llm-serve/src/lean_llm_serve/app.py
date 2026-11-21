@@ -33,6 +33,7 @@ from .guard import FailedAuthThrottle
 from .limits import Limits
 from .scheduler import Scheduler, SchedulerConfig
 from .store import Store
+from .store.retention import sweep_loop
 from .wakes import WakeLedger
 
 log = logging.getLogger("lean_llm_serve")
@@ -116,7 +117,7 @@ def create_app(
     if store is None:
         # The test resolver has no keys, so its quota counters live in memory; real deployments use the file.
         store = Store.open(":memory:" if settings.auth_mode == "test" else database_path(settings))
-    ledger = WakeLedger(store, clock)
+    ledger = WakeLedger(store, clock, settings.retention)
     if engine is None:
         engine, built_host = build_engine_and_host(settings, clock, ledger)
         host = host or built_host
@@ -143,11 +144,13 @@ def create_app(
                 log.warning("reconcile_failed")
 
         reaper = asyncio.ensure_future(reap())
+        sweeper = asyncio.ensure_future(sweep_loop(store.conn, settings.retention, clock))  # FR-24, AD-34
         try:
             yield
         finally:
             reaper.cancel()
-            await asyncio.gather(reaper, return_exceptions=True)
+            sweeper.cancel()
+            await asyncio.gather(reaper, sweeper, return_exceptions=True)
             await host.close()
 
     app = Starlette(

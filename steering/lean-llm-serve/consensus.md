@@ -1,30 +1,29 @@
 ## Last Updated
-2026-11-21T04:25:26Z
+2026-11-21T04:32:23Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Step 6 done. Backend-engineer moved RunPodHost to RunPod REST v2 (v1 retired 2026-11-15 per RunPod docs fetched this cycle), added per-GPU fallback in create(), paginated list, ERROR/unknown status maps to starting, and made `lifecycle._check_rate` fail closed on an unknown rate. llama-server adapter unchanged. Verified names recorded in docs/build-plan.md section 6.
-- Architect doc-only refresh: v2 implementation notes in ADR-0001 and ADR-0004 (still Accepted), design.md updates (`--flash-attn on`, stale usage_daily.wakes removed), step 7 and 8 scope confirmed, admin socket plus `lls engine` moved to step 8.
-- QA-reviewer gated steps 1-6: `.venv/bin/python -m pytest -q` -> 336 passed in 1.10s; `.venv/bin/ruff check .` -> All checks passed!; token-shape scan clean; mock smoke OK and stopped; leanness 12/12. Step 6 ACCEPTED. Carried fails: api.md and operator-guide.md missing, no FR/NFR-to-test table (step 13).
+- Step 7 done (retention). Architect fixed stale docs (threat-model R18, v1 RunPod names; fail-closed rate wording in build-plan step 8 and design 7.1) and wrote build-plan section 7. Backend-engineer built migration 4 `content` table, fail-closed retention tier config, P0-only content write, hourly sweeper with WAL checkpoint, `lls content get/purge` (audited), 56 new tests.
+- QA-reviewer gated step 7: `.venv/bin/python -m pytest -q` -> 391 passed in 1.26s; `.venv/bin/ruff check .` -> All checks passed!; token-shape scan clean; mock smoke OK and stopped; leanness 12/12; mutation checks confirm P1 non-storage canary. Step 7 ACCEPTED. Carried: api.md and operator-guide.md missing, FR/NFR-to-test table (step 13); `ruff format --check` flags 29 files (not gated).
 - Security-engineer not run (no auth, API or quota change). Orchestrator token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Step 6 accepted; no new dependencies.
-- Unknown pod hourly rate fails closed (aborts the wake, terminates the pod), so the cost cap never depends on a field being present.
+- Step 7 accepted; no new dependencies (stdlib tomllib, sqlite3, asyncio).
+- The hourly sweeper is the only deleter of retained data (replaces the daily prune in record_request).
 
 ## Next Action
-Step 7 (retention sweeper: `requests` 30-day sweep for all tiers, P0 content 30 days, per-table sweep tests with a fake clock), then step 8 (cost meter, caps, budget email alerts, admin socket and `lls engine wake/sleep/status`, `lls budget`). First fix the stale docs QA found: threat-model R18 and line 126 (v1 names, "from memory") and build-plan step 8 line that says rate fallback `ENGINE_MAX_USD_H` (contradicts fail-closed; design 7.1 wording too). Security-engineer joins step 8. Commit is handled by the loop.
+Step 8 (cost meter, caps with 70/85/100% stages, budget email alerts via stdlib smtplib with mock sender, admin Unix socket, `lls engine wake/sleep/status`, `lls budget set`). Security-engineer joins (cost logic, outbound SMTP secret). Decide whether to enforce `ruff format` (default: no).
 
 ## Team State
-Steps 1-6 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
+Steps 1-7 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-6: done | `lls engine wake/sleep/status` and admin socket moved to step 8, not wired | steps 7-13: not started
-Last quality gate: PASS on code/tests/lint scoped to steps 1-6 (cycle 20, 336 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
+Build status: steps 1-7: done | `lls engine wake/sleep/status` and admin socket in step 8, not wired | steps 8-13: not started
+Last quality gate: PASS on code/tests/lint scoped to steps 1-7 (cycle 21, 391 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -56,6 +55,10 @@ Last quality gate: PASS on code/tests/lint scoped to steps 1-6 (cycle 20, 336 pa
 - AD-29 (c20): pod id pattern stays strict `[a-z0-9]{1,64}` (fail closed); `dataCenterIds` not passed, volume assumed to pin the data center (unverified, first-deploy check). runpod.py.
 - AD-30 (c20): unknown pod rate aborts the wake and terminates the pod. lifecycle._check_rate.
 - AD-31 (c20): admin socket (stdlib Unix socket DATA_DIR/admin.sock, 0600, JSON lines, audited, never TCP) is the only path for `lls engine` and `lls budget set`; built in step 8. Human to confirm.
+- AD-32 (c21): P1 `content_days` fixed at 0; startup refuses any other value. config.py load_retention.
+- AD-33 (c21): content stored only for successful P0 requests, findable by chatcmpl id; `lls content purge <id>` deletes content row only. wakes.py record_content, cli.py.
+- AD-34 (c21): hourly sweeper (store/retention.py) is the only deleter of retained data; supersedes AD-26 daily prune.
+- AD-35 (c21): `P0.content_days=0` in the tier file disables P0 content storage (range 0..90).
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

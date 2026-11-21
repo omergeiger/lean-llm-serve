@@ -11,6 +11,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 from collections.abc import Mapping, Sequence
 from typing import TextIO
@@ -20,6 +21,7 @@ from .auth import KeyManagementError, KeyStore
 from .clock import RealClock
 from .config import ConfigError, load_settings
 from .store import Store
+from .store.retention import checkpoint
 from .wakes import WakeLedger, parse_day
 
 
@@ -46,7 +48,98 @@ def _parser() -> argparse.ArgumentParser:
     u = sub.add_parser("usage", help="per-key usage, GPU seconds, wakes and awake time for a UTC day")
     u.add_argument("--day", help="YYYY-MM-DD (default: today, UTC)")
     u.add_argument("--json", action="store_true", help="print JSON")
+    content = sub.add_parser("content", help="read or purge stored P0 request content").add_subparsers(
+        dest="action", required=True)
+    g = content.add_parser("get", help="print one request's content by id, or a time range as JSON lines")
+    g.add_argument("id", nargs="?", help="request id (decimal) or chatcmpl- id")
+    g.add_argument("--since", help="ISO UTC date or datetime")
+    g.add_argument("--until", help="ISO UTC date or datetime, exclusive (range at most 31 days)")
+    d = content.add_parser("purge", help="delete content by id or older than a time")
+    d.add_argument("id", nargs="?", help="request id (decimal) or chatcmpl- id")
+    d.add_argument("--before", help="ISO UTC date or datetime")
     return p
+
+
+class CliError(Exception):
+    pass
+
+
+_CHATCMPL_RE = re.compile(r"chatcmpl-[0-9a-f]{24}")
+_DECIMAL_RE = re.compile(r"[0-9]{1,18}")
+
+
+def _ts(text: str, flag: str) -> int:
+    try:
+        d = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        raise CliError(f"{flag} must be an ISO UTC date or datetime") from None
+    if d.tzinfo is not None:
+        d = d.astimezone(datetime.UTC)
+    return int(d.replace(tzinfo=datetime.UTC).timestamp())
+
+
+def _id_clause(ident: str) -> tuple[str, str | int]:
+    if _CHATCMPL_RE.fullmatch(ident):
+        return "response_id = ?", ident
+    if _DECIMAL_RE.fullmatch(ident):
+        return "request_id = ?", int(ident)
+    raise CliError("id must be a decimal request id or a chatcmpl- id")
+
+
+def _content_row(r: object) -> dict:
+    return {
+        "request_id": r["request_id"],  # type: ignore[index]
+        "response_id": r["response_id"],  # type: ignore[index]
+        "ts": datetime.datetime.fromtimestamp(r["ts"], datetime.UTC).isoformat(),  # type: ignore[index]
+        "key_id": r["key_id"],  # type: ignore[index]
+        "messages": json.loads(r["messages"]),  # type: ignore[index]
+        "completion": r["completion"],  # type: ignore[index]
+    }
+
+
+def _audit(store: Store, clock: RealClock, action: str, detail: str) -> None:
+    store.conn.execute("INSERT INTO audit (ts, actor, action, detail) VALUES (?, 'cli', ?, ?)",
+                       (int(clock.wall()), action, detail))
+
+
+def _content(args: argparse.Namespace, store: Store, out: TextIO, err: TextIO) -> int:
+    clock, db = RealClock(), store.conn
+    if args.action == "get":
+        if args.id:
+            if args.since or args.until:
+                raise CliError("give an id or --since/--until, not both")
+            clause, val = _id_clause(args.id)
+            rows = db.execute(f"SELECT * FROM content WHERE {clause}", (val,)).fetchall()
+            detail = f"id={args.id}"
+        else:
+            if not (args.since and args.until):
+                raise CliError("give an id, or both --since and --until")
+            lo, hi = _ts(args.since, "--since"), _ts(args.until, "--until")
+            if not 0 < hi - lo <= 31 * 86400:
+                raise CliError("range must be positive and at most 31 days")
+            rows = db.execute("SELECT * FROM content WHERE ts >= ? AND ts < ? ORDER BY ts, request_id", (lo, hi)).fetchall()
+            detail = f"range={args.since}..{args.until}"
+        _audit(store, clock, "content_get", f"{detail} rows={len(rows)}")
+        if args.id and not rows:
+            print("not found", file=err)
+            return 1
+        for r in rows:
+            out.write(json.dumps(_content_row(r)) + "\n")
+        return 0
+    # purge
+    if bool(args.id) == bool(args.before):
+        raise CliError("give an id or --before")
+    if args.id:
+        clause, val = _id_clause(args.id)
+        n = db.execute(f"DELETE FROM content WHERE {clause}", (val,)).rowcount
+        detail = f"id={args.id}"
+    else:
+        n = db.execute("DELETE FROM content WHERE ts < ?", (_ts(args.before, "--before"),)).rowcount
+        detail = f"before={args.before}"
+    _audit(store, clock, "content_purge", f"{detail} rows={n}")
+    checkpoint(db)
+    print(n, file=out)
+    return 0
 
 
 def _usage(args: argparse.Namespace, settings: object, store: Store, out: TextIO) -> None:
@@ -118,10 +211,12 @@ def main(
                     print("error: --day must be YYYY-MM-DD", file=err)
                     return 1
             _usage(args, settings, store, out)
+        elif args.group == "content":
+            return _content(args, store, out, err)
         else:
             ks = KeyStore(store, RealClock(), max_invited=settings.max_invited_keys)
             _keys(args, ks, out, err)
-    except KeyManagementError as exc:
+    except (KeyManagementError, CliError) as exc:
         print(f"error: {exc}", file=err)
         return 1
     finally:

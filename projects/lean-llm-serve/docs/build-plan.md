@@ -85,8 +85,8 @@ Module names follow design.md section 2; small splits (`errors`, `validate`, `us
 | 4 | **Engine host and warming.** `EngineHost` + `MockHost` + `StaticHost`, `lifecycle` (single-flight wake, ambiguous create adopt/terminate, `WAKE_TIMEOUT_S`, bounded retries, idle watcher, `HOST_MAX_UPTIME_H`, boot reconcile by exact name prefix), scheduler asleep/warming rules (P0 waits, P1 `model_warming`, wake failure, host lost mid-request), `/readyz` engine state, `lls engine wake/sleep/status` | backend-engineer (security) | FR-26, FR-27, NFR-6, S11, S16, S19, T28, T32, T33 | Warm-up tests with fake clock; duplicate-wake and orphan tests; no provider call in suite | **11** |
 | 5 | **Usage and P1 wake limits.** `requests` metadata (all tiers), `usage_daily`, `awake_daily`, `wakes` audit, GPU-seconds allocation, P1 wakes/key/day and P1 awake allowance, idle-timer rule, `/admin/usage`, `lls usage`. **S24:** wake-limit enforcement counts from the `wakes` table only (single source of truth). **T42** (docs/threat-model.md): P1 reaches the idle timer only after a slot grant and within the allowance, and the wake limits run in `admit()` before `_start_wake`. | backend-engineer (security) | FR-20, FR-21, FR-23, S12, T5, T27, T37 | Tests: failed and cancelled wakes count; joiner does not; P0 and CLI exempt; allowance exhausted refuses P1 while P0 holds GPU and stops P1 idle resets | **11** |
 | 6 | **Done.** `RunPodHost` (RunPod REST API v2 via httpx, v1 retired, `httpx.MockTransport` in tests), URL from validated pod id, rate check vs `ENGINE_MAX_USD_H`, idempotent terminate with retries; `LlamaCppEngine` (always streams upstream, per-wake bearer key, no redirects, size-limited strict parsing). RunPod and llama-server field names verified against current docs and recorded. | backend-engineer (security) | FR-1, FR-3, FR-5, S13, S15, S18, S19, N1, N2 | Adapter tests on mock transports only | **20** |
-| 7 | Retention: P0 content 30 d, P1 never stored, metadata 30 d (the hourly sweeper deletes `requests` rows older than 30 d for every tier, plus P0 `content`; `usage_daily`, `awake_daily`, `wakes`, `audit` at 400 d), tier table (optional TOML), fail-closed validation, `lls content get/purge` | backend-engineer (security) | FR-24, FR-25, S7, SM-7 | Canary test: P1 content never on disk; sweep tests with a fake clock per table | 21 |
-| 8 | `cost`: `meter` table, awake time create-to-confirmed-terminate from `wakes` rows, rate from the pod's v2 `cost` (fallback `ENGINE_MAX_USD_H`), stage function (70/85/100) on admission, every 60 s awake, at sleep and after `budget set`; cap behavior GQ-9 A (refuse, drain, persist `cap_state`, terminate, gateway up); re-check on every wake path (S17); `lls budget show/set` with audit; UTC month. Also lands the admin socket and `lls engine wake/sleep/status` (see below) | backend-engineer | FR-22, NFR-7, NFR-8, S17, S18, T31 | Fake-clock tests across month boundary and `budget set`; admin-socket tests (0600, refused when not owner) | 21-22 |
+| 7 | **Retention** (exact scope in section 7): migration 4 (`content` table), `store/retention.py` hourly sweeper replacing the per-day prune in `WakeLedger.record_request`, P0-only content write in `api/chat.py`, tier retention table (optional TOML via `RETENTION_TIER_FILE`) with fail-closed validation, `lls content get/purge` (audited) | backend-engineer (security) | FR-24, FR-25, S7, SM-7, T13 | SM-7 canary test (P1 text in no store file, WAL or log); per-table sweep tests with `FakeClock`; content and CLI tests per section 7 | 21 |
+| 8 | `cost`: `meter` table, awake time create-to-confirmed-terminate from `wakes` rows, rate from `wakes.rate_usd_h` (the pod's v2 `cost`; an unknown rate fails closed in `lifecycle._check_rate`, which aborts the wake and terminates the pod, so no serving pod has a fallback rate; only that aborted pod's create-to-terminate seconds are charged at `ENGINE_MAX_USD_H`), stage function (70/85/100) on admission, every 60 s awake, at sleep and after `budget set`; cap behavior GQ-9 A (refuse, drain, persist `cap_state`, terminate, gateway up); re-check on every wake path (S17); `lls budget show/set` with audit; UTC month. Also lands the admin socket and `lls engine wake/sleep/status` (see below) | backend-engineer | FR-22, NFR-7, NFR-8, S17, S18, T31 | Fake-clock tests across month boundary and `budget set`; admin-socket tests (0600, refused when not owner) | 21-22 |
 | 9 | `alerts`: stage records (unique month+stage, same transaction), `SmtpSender`, retry task on a dedicated single-thread executor, boot resume, `lls alerts test/status`. **S22:** STARTTLS with the verifying context and failure if the server lacks STARTTLS; startup refuses a password file readable by group/other; overall per-attempt deadline. **S25:** tests assert no second 100% email after a cap raise and no own email for covered stages. **S26:** 100% email says "GPU pod termination in progress or confirmed". | backend-engineer (security) | FR-34, T35, T36, N4 | MockSender tests per threat-model test list; SMTP tested against a local stub server only | 13 |
 | 10 | `tlsreload`; `__main__` TLS modes (`ip-acme`, `selfsigned`, `off` for tests) | backend-engineer | ADR-0003, S4 | Reload test with temp cert files | 13 |
 | 11 | Packaging: gateway Dockerfile (multi-arch, non-root, pinned base digest, hashed requirements), `compose.yaml`, `deploy/targets/oci-a1-gateway/` (systemd cert timer, certbot one-shot), `deploy/targets/runpod-engine/` (pinned CUDA image, flags, hash-check start command), `deploy/RUNBOOK.md` with the runbook items in design.md 11 | infra-engineer (security) | NFR-9, S3, S4, S20, N1..N4 | Image builds locally if Docker runs (else noted); leanness scored | RUNBOOK draft may start in 10-11; rest 13-14 |
@@ -120,6 +120,9 @@ Steps 1-6 are done (cycles 9-20); steps 7-13 are ordered but their cycles are es
 | AD-8 | CLI uses stdlib `argparse`, entry point `lls` | No new dependency | Steps 2+ |
 | AD-9 | `RunPodHost` targets RunPod REST API v2, not v1 (v1 retired 2026-11-15); ADR-0001/0004 get an implementation note, no supersession | Same provider, key and behavior; only the wire format changed | Step 6, section 6 |
 | AD-10 | Admin socket and `lls engine wake/sleep/status` move from step 4 to step 8: Unix socket `DATA_DIR/admin.sock` (0600, line JSON, fixed commands, audited) | `budget set` needs the same live-process channel; design.md 2 already names a local admin socket | Step 8 |
+| AD-32 | P1 `content_days` fixed at 0; config refuses any other value | The GQ-12 promise must not be a config edit away | Step 7, section 7.2 |
+| AD-33 | Content stored for `ok` requests only, keyed by `requests.id`, looked up also by the client-visible `chatcmpl-` id | FR-25 lookup by the id the operator sees in client logs | Step 7, section 7.1 |
+| AD-34 | The hourly sweeper is the only deletion path for retained tables; `record_request` stops pruning (supersedes the "pruned daily" part of consensus AD-26) | One place to test retention per table | Step 7, section 7.4 |
 
 ## 6. Step 6 notes: verified provider field names (2026-11-21)
 
@@ -153,3 +156,71 @@ Not verified (first-deploy check, human-run): the pod id character set (docs exa
 | `response_format` | `{"type":"json_schema","schema":...}` documented; the OpenAI wrapper form `{"type":"json_schema","json_schema":{"schema":...}}` (what the adapter sends) also accepted |
 | `usage` | `prompt_tokens`, `completion_tokens`, `total_tokens`, `prompt_tokens_details.cached_tokens` |
 | `stream_options.include_usage` | **not in the README**; the adapter sends it and counts tokens itself when usage is missing (tested). Confirm at first deploy |
+
+## 7. Step 7 detail: retention (cycle 21)
+
+Scope is FR-24, FR-25, SM-7 and S7 only. No new dependency (stdlib `tomllib`, `sqlite3`, `asyncio`). Step 8 scope is unchanged.
+
+**What exists today (read before starting):** `store/db.py` has migrations 1-3 (`keys`, `usage_daily`, `audit`, `wakes`, `awake_daily`, `requests` with index `requests_ts`); `secure_delete=ON` and WAL are already set in `Store.open`. `requests` holds metadata only (no prompt, output, `session_id` or `user`) and is written by `WakeLedger.record_request` (`wakes.py`), called once per authenticated request from `rec()` in `api/chat.py`. `record_request` prunes `requests` older than `REQUESTS_KEEP_DAYS = 30` once per UTC day. `config.py` already declares `RETENTION_TIER_FILE` (default empty) but nothing reads it. There is no `content` table and no content is stored anywhere.
+
+### 7.1 Schema (migration 4, appended to `MIGRATIONS`; never edit 1-3)
+
+```
+content: request_id INTEGER PRIMARY KEY  -- = requests.id of the same request
+         ts          INTEGER NOT NULL     -- wall seconds, same value as requests.ts
+         key_id      TEXT NOT NULL
+         response_id TEXT NOT NULL UNIQUE -- the "chatcmpl-..." id returned to the client
+         messages    TEXT NOT NULL        -- request messages as JSON (exactly what was sent to the engine)
+         completion  TEXT NOT NULL        -- final assistant text (JSON) or concatenated deltas (SSE)
+index content_ts ON content (ts)
+```
+
+No `tier` column and no foreign key: only P0 rows can exist (the write path refuses P1, 7.3), and the sweeper deletes by `ts`, so a `requests` row swept first never leaves `content` without its own expiry. No change to `requests` (its columns already match FR-24 metadata minus `model`, which is the single served model and is not stored per row).
+
+### 7.2 Tier retention table (`config.py`)
+
+- `RETENTION_TIER_FILE` empty: built-in defaults `P0: content_days=30, metadata_days=30`; `P1: content_days=0, metadata_days=30`.
+- Set: read with `tomllib`; shape `[tiers.P0]` / `[tiers.P1]`, each with `content_days` and `metadata_days` (integers). Exposed as a frozen `Settings.retention: dict[tier, (content_days, metadata_days)]`.
+- **Fail closed (S7), each a startup error naming the field, never the file contents:** file set but missing or unreadable; invalid TOML; a tier other than P0/P1; a tier or field missing (missing `content_days` is 0 in the design's sense, and since it is missing it fails validation); a non-integer or `bool`; `content_days` outside 0..90 or `metadata_days` outside 1..90; **`P1.content_days != 0`** (the invited-user promise "not stored by the service" is a product rule, not a tunable; see AD-32).
+- Fixed, not configurable: `usage_daily`, `awake_daily`, `wakes`, `audit` 400 days (design 4). `meter` and `alerts` are kept (step 8, 9 tables; the sweeper must not touch them).
+
+### 7.3 Content write (`api/chat.py`, `wakes.py`)
+
+- `record_request` returns the new `requests.id` (or `None` when the per-key daily row cap skipped it); remove its per-day prune (the sweeper owns deletion). `REQUESTS_KEEP_DAYS` goes; retention comes from `Settings.retention`.
+- New `WakeLedger.record_content(request_id, key_id, tier, response_id, messages, completion)`: returns without writing unless `tier == "P0"` and `content_days > 0` and `request_id is not None` (the check lives here, so no caller can store P1 content by mistake). Its own statement after the metadata insert; a write failure logs `content_record_failed` (no body) and never fails the request.
+- Write only for `status == "ok"`: JSON path after `rec("ok", ...)` with `comp.text`; SSE path in `finish()` when `state.final` is set. **SSE accumulation runs only for P0** (a list of delta strings, joined at the end); for P1 no text is buffered at all. `messages` is `json.dumps` of the parsed request messages. Errors, `client_gone` and cancelled streams store no content.
+- Logs and error responses are unchanged: no body, `response_id` or content in any log line.
+
+### 7.4 Sweeper (`store/retention.py`)
+
+- `sweep(conn, retention, now_wall) -> dict[table, deleted_rows]`, one transaction, cutoffs from the injected clock's wall time (UTC):
+
+| Table | Delete where | Cutoff |
+|---|---|---|
+| `requests` | `tier = ? AND ts < ?`, once per tier | `now - metadata_days[tier] * 86400` (30 d both tiers by default) |
+| `content` | `ts < ?` | `now - content_days["P0"] * 86400`; `content_days == 0` deletes all rows |
+| `usage_daily` | `day < ?` | UTC date of `now - 400 d` (`YYYY-MM-DD` string compare) |
+| `awake_daily` | `day < ?` | same |
+| `wakes` | `started_at < ? AND ended_at IS NOT NULL` | `now - 400 d` (never an open wake: the lifecycle and step 8 meter still need it) |
+| `audit` | `ts < ?` | `now - 400 d` |
+
+- Runs once at startup and then every 3600 s as a background task in `app.py` `lifespan`, next to the reaper, using `clock.sleep`; exceptions are caught and logged as `retention_sweep_failed` (counts only) and the loop continues; cancelled on shutdown. It runs in the gateway process only (the CLI never sweeps implicitly). Log line `retention_sweep` with per-table counts.
+- `secure_delete=ON` (already set) zeroes deleted cells; after a sweep that deleted `content` rows run `PRAGMA wal_checkpoint(TRUNCATE)` so the purged text does not linger in the WAL (best effort; a busy checkpoint is not an error).
+
+### 7.5 CLI (`cli.py`, against the SQLite file like `lls keys`; no admin socket)
+
+- `lls content get <id>`: `<id>` is a decimal `requests.id` or a `chatcmpl-` id (strict pattern `chatcmpl-[0-9a-f]{24}`); prints one JSON object (`request_id`, `response_id`, `ts` ISO UTC, `key_id`, `messages`, `completion`); not found exits 1 with "not found" (no hint whether a P1 request with that id exists).
+- `lls content get --since T --until T` (ISO UTC date or datetime, `--until` exclusive, range required to be at most 31 days): JSON lines, ordered by `ts`.
+- `lls content purge <id>` or `lls content purge --before T`: deletes, prints the row count, then checkpoints as in 7.4.
+- Both `get` and `purge` write an `audit` row (`content_get` / `content_purge`, detail = id or range and row count; never content).
+
+### 7.6 Tests (all with `FakeClock`, `:memory:` or `tmp_path` store; no network)
+
+- `tests/unit/test_retention.py`, **one test per table** in 7.4: insert one row just older and one just newer than the cutoff, `FakeClock.wall` advanced, run `sweep`, assert only the old row is gone and the returned count is 1. Plus: `requests` per-tier cutoff honors a TOML with different P0/P1 `metadata_days`; `content_days=0` empties `content`; an open `wakes` row older than 400 d survives; `meter`/`alerts` absence is tolerated (tables land in steps 8-9).
+- Sweeper loop: starts at lifespan, runs again after `advance(3600)`, survives an exception from one run, stops on shutdown.
+- `tests/unit/test_config.py`: each fail-closed case in 7.2 raises at startup; defaults when `RETENTION_TIER_FILE` is empty; `P1.content_days = 1` refused.
+- Content write: P0 JSON and P0 SSE store the exact text and `response_id`; P1 JSON and SSE store nothing; error, `client_gone` and capped-row (`request_id None`) store nothing; a failing content write still returns 200.
+- **SM-7 canary (`tests/integration/test_retention_canary.py`)**: file-backed store in `tmp_path`, captured logs (`caplog` at DEBUG). Send a unique canary string as P1 through JSON, SSE, a structured-output failure and a client disconnect; assert the canary bytes appear in no file under `DATA_DIR` (db, `-wal`, `-shm`) and no log record or error body. Send a P0 canary, assert it is in `content`; advance the fake clock 31 days, sweep, checkpoint, and assert the P0 canary bytes are gone from the db and WAL files and its `requests` row is gone.
+- CLI: `get` by both id forms and by range; range over 31 days refused; `purge` by id and `--before`; both write audit rows; output never includes another key's rows when filtered by id.
+
+Assumed decisions for this step: AD-32, AD-33, AD-34 (section 5).

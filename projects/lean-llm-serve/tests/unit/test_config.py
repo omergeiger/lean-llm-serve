@@ -157,3 +157,49 @@ def test_static_engine_key_over_plain_http_to_a_remote_host_warns():
     assert any("unencrypted" in w for w in remote.warnings)
     assert not any("unencrypted" in w for w in make_settings(**base, ENGINE_URL="http://127.0.0.1:8080").warnings)
     assert not any("unencrypted" in w for w in make_settings(**base, ENGINE_URL="https://e.example").warnings)
+
+
+# ---- step 7: RETENTION_TIER_FILE fails closed (S7, AD-32) ------------------------------------
+
+GOOD_TIERS = "[tiers.P0]\ncontent_days = 10\nmetadata_days = 20\n[tiers.P1]\ncontent_days = 0\nmetadata_days = 5\n"
+
+
+def retention_env(tmp_path, text):
+    f = tmp_path / "tiers.toml"
+    f.write_bytes(text if isinstance(text, bytes) else text.encode())
+    return {"RETENTION_TIER_FILE": str(f)}
+
+
+def test_retention_defaults_when_no_file():
+    assert dict(make_settings().retention) == {"P0": (30, 30), "P1": (0, 30)}
+
+
+def test_retention_file_is_read(tmp_path):
+    assert dict(make_settings(**retention_env(tmp_path, GOOD_TIERS)).retention) == {"P0": (10, 20), "P1": (0, 5)}
+
+
+@pytest.mark.parametrize("text,field", [
+    ("[tiers.P0\n", "invalid TOML"),
+    (b"\xff\xfe", "invalid TOML"),
+    ("", "[tiers] table is required"),
+    (GOOD_TIERS + "[tiers.P2]\ncontent_days = 1\nmetadata_days = 1\n", "unknown tier"),
+    ("[tiers.P0]\ncontent_days = 10\nmetadata_days = 20\n", "tiers.P1 is required"),
+    ("[tiers.P0]\nmetadata_days = 20\n[tiers.P1]\ncontent_days = 0\nmetadata_days = 5\n", "tiers.P0.content_days is required"),
+    (GOOD_TIERS.replace("metadata_days = 20", "metadata_days = 'x'"), "tiers.P0.metadata_days must be an integer"),
+    (GOOD_TIERS.replace("content_days = 10", "content_days = true"), "tiers.P0.content_days must be an integer"),
+    (GOOD_TIERS.replace("content_days = 10", "content_days = 1.5"), "tiers.P0.content_days must be an integer"),
+    (GOOD_TIERS.replace("content_days = 10", "content_days = 91"), "tiers.P0.content_days must be in [0, 90]"),
+    (GOOD_TIERS.replace("content_days = 10", "content_days = -1"), "tiers.P0.content_days must be in [0, 90]"),
+    (GOOD_TIERS.replace("metadata_days = 20", "metadata_days = 0"), "tiers.P0.metadata_days must be in [1, 90]"),
+    (GOOD_TIERS.replace("metadata_days = 5", "metadata_days = 91"), "tiers.P1.metadata_days must be in [1, 90]"),
+    (GOOD_TIERS.replace("[tiers.P1]\ncontent_days = 0", "[tiers.P1]\ncontent_days = 1"), "tiers.P1.content_days must be 0"),
+])
+def test_retention_file_problems_refuse_startup_naming_the_field(tmp_path, text, field):
+    with pytest.raises(ConfigError) as ei:
+        make_settings(**retention_env(tmp_path, text))
+    assert field in str(ei.value) and "RETENTION_TIER_FILE" in str(ei.value)
+
+
+def test_retention_missing_file_refuses_startup(tmp_path):
+    with pytest.raises(ConfigError, match="RETENTION_TIER_FILE: cannot read the file"):
+        make_settings(RETENTION_TIER_FILE=str(tmp_path / "nope.toml"))

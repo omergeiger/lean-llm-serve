@@ -77,8 +77,8 @@ All values are env vars, set per deploy profile. Accepted profile: GPU A.
 | Table | Content | Retention |
 |---|---|---|
 | `keys` | id, name, tier, sha256 hash, 8-char prefix, quota overrides, created, revoked_at | until deleted |
-| `requests` | id, ts, key_id, tier, model, session_id, tokens in/out, queue_ms, gen_ms, outcome, cold (bool) | 30 d all tiers |
-| `content` | request_id, messages JSON, completion | P0 only, 30 d; P1 content is not stored by the service |
+| `requests` | id, ts, key_id, tier, status (`ok`/`error`/`client_gone`), error_code, stream, prompt/completion tokens, queue_wait_ms, duration_ms (no `session_id`, `user` or text; one model, so not stored per row) | 30 d all tiers |
+| `content` | request_id (= `requests.id`), ts, key_id, response_id (`chatcmpl-` id), messages JSON, completion | P0 only, 30 d; P1 content is not stored by the service (P1 `content_days` fixed at 0) |
 | `usage_daily` | key_id, day (UTC), requests, tokens, gpu_s (no wake counter: wake counts are queried from `wakes`, S24/AD-7) | 400 d |
 | `awake_daily` | day (UTC), p0_s, p1_only_s | 400 d |
 | `meter` | month, engine_awake_s, wakes, wake_failures, rate_usd_h, fixed_usd, budget_usd, cap_state | kept |
@@ -150,14 +150,14 @@ Fixed parts: A 25 GB network volume x $0.07; B 30 GB gp3 x $0.08; C 50 GB pd-bal
 ### 7.1 Cap and meter
 
 - **External cap (layer 1, GQ-4):** RunPod prepaid credit, auto-pay **off**, topped up by hand on the 1st of each month to a balance of exactly $20 (never more: the balance is the real cap); low-balance email on. RunPod stops all pods at $0. Oracle account kept Free Tier only.
-- **In-service meter (layer 2):** `estimate = fixed_usd + engine_awake_hours * rate_usd_h`; awake time from the create call to confirmed terminate; rate from the provider response (v2 pod field `cost`, USD/h); a pod with a missing or non-numeric rate is terminated before use (fail closed, S18); `ENGINE_MAX_USD_H` stays the meter's fallback rate (step 8). Month boundary: UTC calendar month (host clock via NTP). Stages from `BUDGET_WARN_PCT=70`, `BUDGET_P1_CUTOFF_PCT=85`, `BUDGET_CAP_PCT=100` of `BUDGET_MONTHLY_USD=20`, evaluated by one stage function on every admission, every 60 s while awake, at sleep and after `lls budget set`.
+- **In-service meter (layer 2):** `estimate = fixed_usd + engine_awake_hours * rate_usd_h`; awake time from the create call to confirmed terminate; rate from the provider response (v2 pod field `cost`, USD/h); a pod whose rate is missing, non-numeric or above `ENGINE_MAX_USD_H` never serves: the lifecycle aborts the wake and terminates the pod (fail closed, S18, `lifecycle._check_rate`). `ENGINE_MAX_USD_H` is therefore never a stand-in rate for a serving pod; the meter uses it only to charge the create-to-terminate seconds of such an aborted pod (the conservative upper bound). Month boundary: UTC calendar month (host clock via NTP). Stages from `BUDGET_WARN_PCT=70`, `BUDGET_P1_CUTOFF_PCT=85`, `BUDGET_CAP_PCT=100` of `BUDGET_MONTHLY_USD=20`, evaluated by one stage function on every admission, every 60 s while awake, at sleep and after `lls budget set`.
 - **Warn (70%):** `budget_warn` in `/readyz`, figures in the P0 report, email. **P1 cutoff (85%):** P1 refused with `budget_cap_reached`, P0 continues, email. **Cap (100%, GQ-9 A):** refuse all new generation (P0 and P1) with `budget_cap_reached` and retry-after at the start of next month (UTC); running requests finish within `REQUEST_TIMEOUT_S`; persist `cap_state`; terminate the pod; the free gateway stays up and keeps answering with the error; email. No admin wake override at the cap (S17): raise the cap instead.
 - **Raising the cap mid-month:** top up RunPod, then `lls budget set <usd>` (stored in SQLite, audit row, no redeploy); stages are re-evaluated and `cap_state` clears if below 100%.
 
 | Setting (profile A) | Value |
 |---|---|
 | `BUDGET_MONTHLY_USD` | 20 |
-| `COST_FIXED_MONTHLY_USD` / `ENGINE_MAX_USD_H` | 1.75 / 0.59 (rate taken from the provider when given) |
+| `COST_FIXED_MONTHLY_USD` / `ENGINE_MAX_USD_H` | 1.75 / 0.59 (serving rate always from the provider; unknown rate = wake aborted) |
 | Idle-cost target (NFR-7) / cold-start limit (NFR-6) | $2 / 5 min |
 | `IDLE_MINUTES` / `HOST_MAX_UPTIME_H` / `WAKE_TIMEOUT_S` | 15 / 8 / 480 |
 | Worst-case overshoot | $0 over the loaded credit |

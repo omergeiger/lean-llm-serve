@@ -98,10 +98,10 @@ def test_day_parameter_is_strict_and_recording_is_bounded():
     finally:
         wakes.REQUESTS_MAX_PER_KEY_DAY = old
     assert app.state.store.conn.execute("SELECT COUNT(*) FROM requests WHERE key_id='k1'").fetchone()[0] == 3
+    # Deletion belongs to the sweeper (AD-34): recording never prunes.
     app.state.store.conn.execute("UPDATE requests SET ts = 1")
-    led._pruned_day = ""
-    led.record_request("k2", "P1", "ok")
-    assert app.state.store.conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 1
+    assert led.record_request("k2", "P1", "ok") is not None
+    assert app.state.store.conn.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 4
 
 
 def test_recording_failure_never_breaks_a_request():

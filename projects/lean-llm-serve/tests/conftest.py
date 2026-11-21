@@ -94,3 +94,33 @@ def keys_app(clock=None, engine=None, **env):
 
 def bearer(secret: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {secret}"}
+
+
+async def drop_before_start(app, secret: str, body: dict) -> None:
+    """POST a streaming request whose client socket dies before the response starts (status client_gone)."""
+    import json
+
+    raw = json.dumps({"stream": True, "max_tokens": 50, **body}).encode()
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
+        "path": "/v1/chat/completions", "raw_path": b"/v1/chat/completions", "query_string": b"", "root_path": "",
+        "server": ("test", 80), "client": ("c", 1),
+        "headers": [(b"host", b"test"), (b"authorization", f"Bearer {secret}".encode()),
+                    (b"content-type", b"application/json"), (b"content-length", str(len(raw)).encode())],
+    }
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": raw, "more_body": False}
+        await asyncio.sleep(3600)
+
+    async def send(message):
+        raise OSError("client socket closed before the response started")
+
+    try:
+        await app(scope, receive, send)
+    except OSError:
+        pass
