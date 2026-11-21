@@ -1,30 +1,31 @@
 ## Last Updated
-2026-11-21T04:59:57Z
+2026-11-21T05:04:45Z
 
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Step 10 done (TLS). Backend-engineer built tlsreload.py (live cert reload every 60 s, key file must be 0600, fail closed, selfsigned via openssl CLI) and `__main__` TLS modes ip-acme/hostname-acme/selfsigned/off; the TLS refusal is removed. No new dependencies.
-- Security-engineer reviewed: fixed a blocking SAN injection via TLS_HOSTNAME, loose-key replacement and a selfsigned warning; threat-model.md section 11, R25-R28 added.
-- QA-reviewer gated step 10: `.venv/bin/python -m pytest -q` -> 488 passed in 4.18s; `.venv/bin/ruff check .` -> All checks passed!; token scan clean; TLS mock smoke OK and stopped; leanness 12/12. Step 10 ACCEPTED. Carried: api.md and operator-guide.md (step 13).
-- Orchestrator killed a leftover service process (PID 26473, port 18443) from the smoke run. Architect not run (plan covers step 10). Token-shape scan: clean, no redactions.
+- Step 11 Docker part done. Infra-engineer built deploy/Dockerfile (python:3.12-slim by digest, multi-stage, uid 10001, hashed install, openssl present), deploy/compose.yaml (mock engine, loopback publish, read-only, cap_drop ALL), deploy/hashes.sh, requirements-hashed.txt, .dockerignore. Local run OK: healthz 200, readyz 200, chat 200, no key 401; all containers stopped and removed.
+- Security-engineer: removed the image default LISTEN_HOST=0.0.0.0 (fail closed), pinned the hashes.sh resolver by digest, chmod fix; threat-model.md section 12, R29-R31.
+- QA-reviewer: `.venv/bin/python -m pytest -q` -> 488 passed in 4.25s; `.venv/bin/ruff check .` -> All checks passed!; token scan clean; leanness 12/12. Docker pieces ACCEPTED; step 11 stays open (targets and RUNBOOK). x86_64 hashes unverified locally.
+- Architect not run (plan covers step 11). Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Step 10 accepted; stdlib only (openssl CLI for selfsigned). Selfsigned stays allowed as the public T2 fallback with a warning (R26), pending human review.
+- Image leaves LISTEN_HOST unset (loopback default); production RUNBOOK/unit must set it explicitly with a specific publish address.
+- Compose is test-mode mock only; production gets a separate file (R29).
 
 ## Next Action
-Step 11 (Dockerfile, hashed requirements, compose, local container run; Docker needed; infra-engineer first, confirm openssl in the image for selfsigned). Security-engineer reviews the image, QA gates.
+Finish step 11: deploy/targets/oci-a1-gateway (production compose, ip-acme TLS, certbot pinned by digest, LISTEN_HOST set), deploy/targets/runpod-engine (llama.cpp, --flash-attn on, per build-plan section 6), and deploy/RUNBOOK.md (written, never applied; digest bump, hashes.sh, host disk encryption, RunPod policy check). Infra-engineer first, security-engineer reviews, QA gates. Then step 12.
 
 ## Team State
-Steps 1-10 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
+Steps 1-10 done and gated on code; step 11 half done. No blockers, no disputes. Docker reachable and working.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-10: done | steps 11-13: not started
-Last quality gate: PASS on code/tests/lint scoped to steps 1-10 (cycle 24, 488 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
+Build status: steps 1-10: done | step 11: Docker/compose/hashes done and accepted, targets and RUNBOOK pending | steps 12-13: not started
+Last quality gate: PASS on code/tests/lint and image check (cycle 25, 488 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table, RUNBOOK absent (scheduled steps 11-13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -73,6 +74,7 @@ Last quality gate: PASS on code/tests/lint scoped to steps 1-10 (cycle 24, 488 p
 - AD-46 (c23): ALERT_EMAIL_TO/FROM must be plain ASCII name@host. config.py.
 - AD-47 (c24): TLS cert expiry not checked at load (stdlib cannot parse); control is the runbook expiry check. tlsreload.py.
 - AD-48 (c24): ACME modes read TLS_CERT_FILE/TLS_KEY_FILE, missing = exit 2 in build_reloader; reload is a fixed 60 s poll (no env var); selfsigned regenerates a 30-day cert each start and is allowed on public listeners with a warning (R26). tlsreload.py, __main__.py.
+- AD-49 (c25): image sets no LISTEN_HOST (loopback default); compose sets 0.0.0.0 with loopback-only publish; hashes cover cp312 manylinux x86_64/aarch64 only; no image HEALTHCHECK. deploy/Dockerfile, deploy/compose.yaml.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

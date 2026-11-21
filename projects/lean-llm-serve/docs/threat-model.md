@@ -208,3 +208,24 @@ Open:
 - R28 (Low): the key's owner is not checked, only its mode (same as R-password file in section 10).
 - Port 80 and the ACME challenge are the renewal job's and infra's concern, not code in this service (T9 "no plaintext listener except ACME").
 
+
+## 12. Step 11 review (container packaging)
+
+Reviewed: `deploy/Dockerfile`, `deploy/compose.yaml`, `deploy/hashes.sh`, `requirements-hashed.txt`, `.dockerignore`, `.env.example`. Built and smoke-tested locally (compose up, `/healthz` 200 over self-signed TLS on 127.0.0.1:8443, down -v, no container left).
+
+Verified:
+
+- **No secrets baked in: mitigated.** `.dockerignore` is allow-list only (`*`, then `requirements-hashed.txt` and `src/lean_llm_serve/`), so `.env*`, `.git`, tests, docs and the data dir never enter the build context. The image env holds no key or token (the `GPG_KEY` variable is the public Python signing key id from the base image). Compose passes no secret values and points to `*_FILE` mounts.
+- **Non-root, read-only: mitigated.** USER 10001, no shell login, `/app` root-owned and not writable by it, data dir 0700 owned by the service user. Compose: `read_only`, `cap_drop: ALL`, `no-new-privileges`, tmpfs `/tmp`, pid and memory limits. Writes go only to the data volume and `/tmp`.
+- **Supply chain: mitigated with a trust-on-first-use caveat.** Base image pinned by multi-arch index digest; `pip install --require-hashes --only-binary=:all: --no-deps` (no build-time code runs, no unlisted package can enter); pip removed from the venv. Hashes come from PyPI at generation time (`hashes.sh`), so they prove "same bytes as reviewed", not "the bytes are benign". The resolver image in `hashes.sh` is now digest-pinned too (fixed in this review, non-blocking).
+- **`openssl`:** present in the base image; the Dockerfile fails the build if it ever disappears. Used only for `TLS_MODE=selfsigned` (see section 11).
+- **`LISTEN_HOST` default (fixed, blocking-grade hardening).** The image used to set `LISTEN_HOST=0.0.0.0`, so any `docker run -p 8000:8000` (all host interfaces) was reachable with no operator decision. The image now leaves it unset (service default 127.0.0.1, unreachable through a published port: fail closed) and compose sets 0.0.0.0 explicitly, with a loopback-only publish. Even if 0.0.0.0 is chosen and the publish is wrong, config still refuses `TLS_MODE=off` and `AUTH_MODE=test` outside test mode and loopback, so the exposed surface is TLS plus key auth.
+- **`LLS_TEST_MODE=1` in compose:** reachable only through `127.0.0.1:${LLS_PORT}`; the file header says never to use it for a real deploy. It unlocks the mock engine only (AUTH_MODE stays `keys`, and `AUTH_MODE=test` is refused on a non-loopback listener).
+- **File modes (fixed, non-blocking):** `chmod -R a+rX,go-w /app` so a restrictive host umask cannot make the code unreadable for the service user; `hashes.sh` is 0755, others 0644.
+
+Open:
+
+- R29 (Medium): the compose file exposes a mock gateway with `LLS_TEST_MODE=1`. If someone edits the publish to `0.0.0.0` or `${LLS_PORT}` without the loopback prefix, a self-signed, key-authenticated mock is exposed to the LAN (no GPU or money at stake, but a real key store in the volume). Control: header comment; the production runbook must use a separate file with no test mode, and a TLS mode of `ip-acme` or `hostname-acme`.
+- R30 (Low): TOFU on PyPI hashes and the base digest; there is no signature or provenance check, and digest bumps are manual. No image scanning (CVE feed) is run; the base image gets no automatic security updates, so rebuild on a schedule.
+- R31 (Low): `docker compose` named volume holds the DB and `selfsigned` key at rest unencrypted; host disk encryption is the control. Requirements hash file covers CPython 3.12 manylinux wheels for x86_64 and aarch64 only (musl or other Python versions fail the build, which is fail closed).
+- Production publish and the ACME cert mount are not yet packaged (RUNBOOK, a later step); review them when they land.

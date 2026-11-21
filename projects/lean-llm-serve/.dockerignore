@@ -1,0 +1,6 @@
+# Build context is the project root; ship only what the Dockerfile COPYs (requirements-hashed.txt, src/lean_llm_serve).
+*
+!requirements-hashed.txt
+!src/lean_llm_serve/
+**/__pycache__
+**/*.pyc

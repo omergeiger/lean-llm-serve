@@ -1,0 +1,36 @@
+# Local run with the mock engine (no GPU, no cloud). Run from deploy/:
+#   cp ../.env.example .env   # optional; every value below has a default, nothing here is secret
+#   docker compose up -d --build
+# The mock engine needs LLS_TEST_MODE=1 (config refuses ENGINE_HOST=mock otherwise): never use this file for a real deploy.
+# Serves HTTPS with a throwaway self-signed certificate on 127.0.0.1:8443 only (loopback publish).
+name: lls-local
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: lean-llm-serve:local
+    environment:
+      LLS_TEST_MODE: "1"
+      ENGINE_HOST: mock
+      DEPLOYMENT_ID: local
+      TLS_MODE: selfsigned
+      AUTH_MODE: keys
+      LISTEN_HOST: 0.0.0.0   # inside the container only; the publish below is loopback-only
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Real secrets are never put in environment values: use *_FILE vars with a file under ./secrets (mode 600), mounted
+      # read-only, e.g. RUNPOD_API_KEY_FILE=/run/secrets/runpod_key. Not needed for the mock engine.
+    ports:
+      - "127.0.0.1:${LLS_PORT:-8443}:8000"
+    volumes:
+      - lls-data:/var/lib/lean-llm-serve
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 512m
+    restart: "no"
+volumes:
+  lls-data:
