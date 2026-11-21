@@ -15,8 +15,6 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 <!-- One-off instructions, numbered O1, O2, ...; supersede consensus Next Action. Remove when satisfied. -->
 
-O5. Start M1.5 (see "### M1.5 definition (2026-11-21)" in Answers). Set Current Phase to `Define` and clear the `done` Loop Signal. Product-manager first: write PRD v5 as PRD v4 plus the M1.5 scope, per `loop-plugin:prd-format` (version bump, changelog, review log). Then the architect reviews v5 once for feasibility against ADR-0001 to ADR-0007 (AP1, round 1 of 2). Then the product-manager accepts or rejects each comment with a one-line reason, marks v5 `Awaiting approval`, and raises Gate 1 with short product Open Questions (options plus recommendation). End with `## Loop Signal: block - awaiting PRD approval`. The security-engineer reviews at the start of Design. Do not start M2. Do not change M1 code, deploy files or the runbook in this cycle.
-
 O6. Unattended run (from 2026-11-21 until I remove this). I may be away; keep the team moving:
   - Within the approved PRD and the accepted ADRs (for M1.5: PRD v5 once approved, and the M1.5 definition in Answers), decide yourselves: choose the option most consistent with the ADRs, design.md and the PRD, record it in consensus.md under `## Assumed Decisions - pending human review` (decision, reason, cycle, where it is implemented), and keep going. Number new entries from AD-66. I review that list when I return.
   - Gate 1 and Gate 2 still end the cycle with their block signals. Otherwise use `## Loop Signal: block` only as a last resort: for a true gate matter (a PRD scope change, or superseding an accepted ADR) or a D10 action not pre-approved, and only when no other planned work can proceed. Otherwise add the Open Question and continue with unaffected work.
@@ -152,3 +150,17 @@ Still not allowed without me: brew, global installs, system services or daemons,
 - **PRD:** M1.5 goes into PRD v5 (v4 plus the M1.5 scope). Remove "A chat web UI or end-user front end" from section 5 Non-Goals, add M1.5 to section 11 Roadmap, and keep every M1 requirement unchanged. New requirements get new IDs.
 - **Path:** Gate 1 (PRD v5), then Design with new ADRs only for what M1.5 adds (for example how the UI is served and the front-end stack). ADR-0001 to ADR-0007 stay accepted unless an ADR needs a short amendment, which goes to Gate 2. Then Build, Harden and Release-ready for the M1.5 scope, with the same quality gate, leanness rubric and D1-D10. Release-ready for M1.5 ends with `## Loop Signal: done`; M2 still needs its own Cycle Override.
 - **Lean (D3):** prefer no new runtime dependency and no new service or host. A front-end build toolchain or framework needs a one-line reason in an ADR.
+
+### PRD v5 answers (Gate 1, 2026-11-21)
+
+- **Gate 1 decision: PRD v5 approved.** Product-manager: mark it `Approved v5`, fold the answers below into the document (close OQ-11 to OQ-17), and do not open a new version for these clarifications. Then Design for M1.5 starts: the architect goes first, and the security-engineer reviews per the M1.5 definition.
+- **OQ-11:** (a) the key is kept in page memory only.
+- **OQ-12:** (a) no browser history.
+- **OQ-13:** (b) a safe markdown subset, raw HTML shown as text, no syntax highlighting.
+- **OQ-14:** (a) auto-retry only while readiness says the model is waking; then a manual Retry.
+- **OQ-15:** (a) the gateway serves the UI under one fixed path.
+- **OQ-16:** (c) a clear "this conversation is too long, start a new chat" message, plus a one-click "continue with recent turns only" option that drops the oldest turns to fit and shows a visible note that earlier turns were left out. Nothing is stored.
+- **OQ-17:** (a) admin (P0) chats stay stored for 30 days under M1 retention, and the UI data notice says so.
+- **Manual browser checklist (FR-50):** I run it at first deploy of M1.5, like SM-8 and NFR-16. It does not block M1.5 Release-ready. Agents write the checklist and mark it as a human runbook step.
+- **Hebrew / right-to-left (Should, for Design):** support Hebrew and mixed Hebrew/English text (for example per-message automatic direction) only if it is low effort and low risk. If it is not, record why in the M1.5 ADR and skip it.
+- **Short conversations (A-13):** accepted for M1.5 as a known limit. Any context or slot tuning happens later by configuration only, after deployment (as AD-9 says).
