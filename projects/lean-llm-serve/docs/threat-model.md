@@ -1,6 +1,6 @@
 # lean-llm-serve - Threat Model
 
-Status: draft, cycle 23 (step 9 review, section 10; T35 and T36 mitigated in code); cycle 22 (step 8 review, section 9; T31 and T32 mitigated in code); cycle 12 (step 5 review, T42 mitigated); cycle 11 (step 4 review, section 8; T38-T42 added); cycle 8 (AP2 review of design sections 7.2, 7.3 and 14; T35-T37 added; T27, T29, T31 aligned with the answers to S16 and S17). Written against PRD v4 (approved) and, originally, PRD v2 and the split-hosting design (ADR-0001 option A with wake option W4): an always-on **gateway** on an Oracle Always Free A1 VM (service, SQLite, TLS, queue, meter) and an on-demand **engine host** (RunPod Secure Cloud GPU pod, llama.cpp, Qwen3-30B-A3B) reached over the provider's HTTPS proxy. Cost cap: external prepaid RunPod credit (auto-pay off, $20) plus the in-service meter (ADR-0004). Mitigations marked "design" are in the proposed ADRs; "required" means they must be added to the design or build before the item counts as mitigated. Update when a decision or the code changes. Scope: M1 (LLM serving only). Security review comments S11-S21 (cycle 7) are cross-referenced as [S-n].
+Status: draft, step 10 review (section 11, T9 and T23 mitigated in code); cycle 23 (step 9 review, section 10; T35 and T36 mitigated in code); cycle 22 (step 8 review, section 9; T31 and T32 mitigated in code); cycle 12 (step 5 review, T42 mitigated); cycle 11 (step 4 review, section 8; T38-T42 added); cycle 8 (AP2 review of design sections 7.2, 7.3 and 14; T35-T37 added; T27, T29, T31 aligned with the answers to S16 and S17). Written against PRD v4 (approved) and, originally, PRD v2 and the split-hosting design (ADR-0001 option A with wake option W4): an always-on **gateway** on an Oracle Always Free A1 VM (service, SQLite, TLS, queue, meter) and an on-demand **engine host** (RunPod Secure Cloud GPU pod, llama.cpp, Qwen3-30B-A3B) reached over the provider's HTTPS proxy. Cost cap: external prepaid RunPod credit (auto-pay off, $20) plus the in-service meter (ADR-0004). Mitigations marked "design" are in the proposed ADRs; "required" means they must be added to the design or build before the item counts as mitigated. Update when a decision or the code changes. Scope: M1 (LLM serving only). Security review comments S11-S21 (cycle 7) are cross-referenced as [S-n].
 
 ## 1. Assets
 
@@ -185,3 +185,26 @@ Defects found and fixed in cycle 23 (all with tests):
 3. **Non-blocking.** The address pattern accepted non-ASCII characters (including Unicode line separators; smtplib cannot send non-ASCII without SMTPUTF8) and a second `@`. Now plain ASCII `name@host` only.
 
 Open (non-blocking): R23 (`lls alerts test` unthrottled, operator only), R24 (a stage whose 4 attempts fail is never emailed). The password file check does not verify the owner; accepted, the service user owns the data dir.
+
+## 11. Step 10 code review (TLS listener)
+
+Reviewed: `tlsreload.py`, `__main__.py`, `tests/unit/test_tlsreload.py`, `.env.example` TLS block against ADR-0003 (S4) and T9, T23. Test gate: 488 passed, ruff clean.
+
+Verified:
+
+- **Key file (A7): mitigated.** Startup and every reload refuse a key that is not a regular file or is readable by group or other (0600 or 0400 pass). Symlinks are followed (a renewal tool's `live/` links work) and the target is checked. Errors name the variable, never the path content or key bytes.
+- **Fail closed: mitigated.** Missing, unparsable or mismatched cert and key stop startup (exit 2). A bad renewal is validated in a scratch context first, then the old certificate keeps serving, the failure is logged once (not every poll) and retried only when a file changes again. A renewal job that writes cert then key non-atomically produces one logged failure, then a success on the next change.
+- **Minimum version: mitigated.** Server context is TLS 1.2 minimum (test: a TLS 1.1-capable-only client is refused). No cipher customisation; the OpenSSL defaults apply.
+- **Logs: mitigated.** Log lines carry only fixed text and the exception text of `TLSError`; the watcher's `log.exception` can only carry OS errors with a path. A test checks that key bytes never appear.
+- **openssl call (selfsigned only): mitigated.** Fixed argument list, no shell, no stdin, 30 s timeout, output discarded. `TLS_HOSTNAME` reaches openssl only inside the `subjectAltName` value, where `,` adds entries and `$` expands variables. Fixed in this review: it is now validated to a plain IP or DNS name (defect, blocking: any operator-set value such as `a,IP:10.0.0.1` or `$ENV::X` was passed through). Also fixed: a pre-existing `selfsigned.key` with loose permissions was overwritten in place and kept its mode until the chmod; files are now unlinked first and the directory forced to 0700.
+
+Defects fixed here: (1) SAN injection and variable expansion through `TLS_HOSTNAME` (blocking); (2) key written into a pre-existing loose-mode file (non-blocking); (3) no startup warning for selfsigned (non-blocking).
+
+Open:
+
+- R25 (Low): the reload swaps cert and key into the live context in two steps (OpenSSL loads the chain, then the key). A handshake in that microsecond window can fail; the client retries. It never serves a mismatched pair or a plaintext connection. Not worth an SNI-callback design: clients using an IP address send no SNI.
+- R26 (Medium, selfsigned): `TLS_MODE=selfsigned` is allowed on a public listener because it is the documented T2 fallback (T23). It is encrypted but unauthenticated unless the client pins the certificate; it is regenerated at every start (new fingerprint), lasts 30 days with no renewal and no expiry check, so a long-running gateway silently serves an expired certificate and clients that verify will fail closed. A startup warning is logged. Production must use `ip-acme` or `hostname-acme`; a runbook line must say selfsigned is never the steady state. Human decision: keep allowed as fallback, or require `LLS_TEST_MODE=1` or a loopback listener (a one-line config check plus a changed test).
+- R27 (Low): there is no certificate expiry check, so a renewal job that stops running ends in expired-certificate failures (fail closed, T23). The runbook expiry check remains the control; a `/health` or log warning when under 24 h remain is a possible follow-up.
+- R28 (Low): the key's owner is not checked, only its mode (same as R-password file in section 10).
+- Port 80 and the ACME challenge are the renewal job's and infra's concern, not code in this service (T9 "no plaintext listener except ACME").
+

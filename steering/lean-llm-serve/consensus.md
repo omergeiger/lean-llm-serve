@@ -1,30 +1,30 @@
 ## Last Updated
-2026-11-21T04:51:26Z
+2026-11-21T04:59:57Z
 
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Step 9 done (budget email alerts). Backend-engineer built alerts.py (stdlib SmtpSender with verifying STARTTLS/SSL, MockSender, single-thread executor, 4 attempts, boot resume), migration 6 `alerts` table unique per month+stage written in the same transaction as the stage, `lls alerts status|test`, /admin/usage alerts block. No new dependencies.
-- Security-engineer reviewed: fixed a blocking defect (unguarded stage recording could stop pod termination at the cap), alerts status password-file reporting, ASCII-only address regex; threat-model.md section 10, R23, R24 added.
-- QA-reviewer gated step 9: `.venv/bin/pytest -q` -> 475 passed in 4.17s; `.venv/bin/ruff check .` -> All checks passed!; secret scan clean; mock smoke OK and stopped; leanness 11/12; FR-34 covered. Step 9 ACCEPTED. Carried: api.md and operator-guide.md missing (step 13), ruff format not enforced.
-- Architect not run (build plan covers step 9). Orchestrator token-shape scan: clean, no redactions.
+- Step 10 done (TLS). Backend-engineer built tlsreload.py (live cert reload every 60 s, key file must be 0600, fail closed, selfsigned via openssl CLI) and `__main__` TLS modes ip-acme/hostname-acme/selfsigned/off; the TLS refusal is removed. No new dependencies.
+- Security-engineer reviewed: fixed a blocking SAN injection via TLS_HOSTNAME, loose-key replacement and a selfsigned warning; threat-model.md section 11, R25-R28 added.
+- QA-reviewer gated step 10: `.venv/bin/python -m pytest -q` -> 488 passed in 4.18s; `.venv/bin/ruff check .` -> All checks passed!; token scan clean; TLS mock smoke OK and stopped; leanness 12/12. Step 10 ACCEPTED. Carried: api.md and operator-guide.md (step 13).
+- Orchestrator killed a leftover service process (PID 26473, port 18443) from the smoke run. Architect not run (plan covers step 10). Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Step 9 accepted; stdlib only. One email per month+stage; a multi-stage jump emails only the highest. Alert failures never affect requests or the cap.
+- Step 10 accepted; stdlib only (openssl CLI for selfsigned). Selfsigned stays allowed as the public T2 fallback with a warning (R26), pending human review.
 
 ## Next Action
-Step 10 (tlsreload, TLS modes T1/T2 per ADR-0003 and build-plan step 10; remove the `__main__` TLS refusal, AD-15). Security-engineer joins (TLS and certificate handling); architect first only if the plan needs refreshing. QA gates.
+Step 11 (Dockerfile, hashed requirements, compose, local container run; Docker needed; infra-engineer first, confirm openssl in the image for selfsigned). Security-engineer reviews the image, QA gates.
 
 ## Team State
-Steps 1-9 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
+Steps 1-10 done and gated on code. No blockers, no disputes. Docker reachable, used from step 11.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-9: done | steps 10-13: not started
-Last quality gate: PASS on code/tests/lint scoped to steps 1-9 (cycle 23, 475 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
+Build status: steps 1-10: done | steps 11-13: not started
+Last quality gate: PASS on code/tests/lint scoped to steps 1-10 (cycle 24, 488 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled step 13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -71,6 +71,8 @@ Last quality gate: PASS on code/tests/lint scoped to steps 1-9 (cycle 23, 475 pa
 - AD-44 (c23): alert rows recorded even when alerts are off; boot resume sends unsent rows for the current month only; retry delay not persisted (restart retries at once, 4 attempts total). alerts.py.
 - AD-45 (c23): SMTP password file read at startup only for the smtp sender; group/other-readable file refuses startup; `lls alerts test` goes through the admin socket and writes no alert row. alerts.py, admin_socket.py, cli.py.
 - AD-46 (c23): ALERT_EMAIL_TO/FROM must be plain ASCII name@host. config.py.
+- AD-47 (c24): TLS cert expiry not checked at load (stdlib cannot parse); control is the runbook expiry check. tlsreload.py.
+- AD-48 (c24): ACME modes read TLS_CERT_FILE/TLS_KEY_FILE, missing = exit 2 in build_reloader; reload is a fixed 60 s poll (no env var); selfsigned regenerates a 30-day cert each start and is allowed on public listeners with a warning (R26). tlsreload.py, __main__.py.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

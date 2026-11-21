@@ -138,3 +138,4 @@ Still not allowed without me: brew, global installs, system services or daemons,
 - **AD-9 (FR-7 token caps):** confirmed for now: output P0 2048 / P1 1024, input 6144 (fits the 8,192-token slot), all configurable. Revisit after deployment by measuring real DebatingAgents transcript sizes; tune by configuration (fewer, larger slots) or app-side trimming.
 - **AD-21 (pause after a failed wake):** confirmed: the pause (up to 300 s) applies to P0 too; operator `lls engine wake` stays exempt. P0 is not exempt.
 - AD-1 to AD-8, AD-10 to AD-20 and AD-22 to AD-24 are not yet reviewed; keep them as assumed.
+- **AD-31 (admin socket):** confirmed. `lls engine wake/sleep/status` and `lls budget set` reach the service only through the local Unix socket `DATA_DIR/admin.sock` (0600, peer-uid check per AD-40, audited, never TCP); the operator runs them over SSH on the gateway VM.
