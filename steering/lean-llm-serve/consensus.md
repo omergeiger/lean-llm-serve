@@ -1,30 +1,29 @@
 ## Last Updated
-2026-11-21T06:42:04Z
+2026-11-21T07:23:48Z
 
 ## Current Phase
-Define
+Design
 
 ## What We Did This Cycle
-- Override O5 executed (M1.5 start). Phase set to Define; the `done` signal cleared.
-- Product-manager: wrote PRD v5 = v4 plus the M1.5 web chat UI (US-13..17, FR-35..52, NFR-14..20, SM-8..10, A-11..13, OQ-11..17). Chat-UI Non-Goal removed, M1.5 added to section 11. M1 requirements unchanged.
-- Architect: reviewed v5 once (round 1 of 2), 15 comments R-A-6..R-A-20, no feasibility blockers.
-- Product-manager: accepted all 15 with reasons, applied fixes, marked v5 Awaiting approval.
-- No M1 code, deploy files or runbook changed. Token-shape scan clean, no redactions.
-- Acknowledged directives: O5, O6, D1, D3, D4, D6, D9, D10
+- Gate 1 answered: PRD v5 approved. Product-manager marked it Approved v5 and closed OQ-11..17; added FR-53 (Hebrew/RTL, Should).
+- Architect wrote ADR-0008 (UI delivery) and ADR-0009 (front-end stack), both Proposed; short amendment notes on ADR-0005 and ADR-0006; design.md section 15; build-plan U1..U6.
+- Security-engineer reviewed once (round 1/2): R-S-1..R-S-13, no blockers; threat-model.md section 16 (T44..T51).
+- Token-shape scan clean, no redactions. No code changed.
+- Acknowledged directives: O6, D1, D3, D4, D6, D9, D10
 
 ## Key Decisions
-- M1.5 = lean web chat UI served by the existing gateway under a fixed path (recommended), no server memory, same tiers, keys, quotas and retention.
-- One additive M1 API change proposed: `x-lls-tier` header on GET /v1/models (FR-52 allows it).
-- UI logic tested with Node built-in test runner plus Python tests; real-browser checks on a manual checklist (Playwright would need D10 approval).
+- M1.5 UI served by the gateway under /chat from a fixed in-memory file list; plain HTML/CSS/JS, no build step, no new runtime dependency (both Proposed).
+- Hebrew/RTL included via dir="auto".
+- Security fixes R-S-1..R-S-3 to be applied by owners before Gate 2 submission closes; R-S-4..13 are build-time hardening.
 
 ## Next Action
-Human answers Gate 1: approve PRD v5 (name the exact version) and answer OQ-11 to OQ-17. Then Design: architect writes new ADRs for M1.5 only; security-engineer reviews at the start of Design.
+Architect: accept or reject R-S-1..R-S-13 with one-line reasons (AP1), revise ADR-0008/0009 and design.md section 15; PM: clarify FR-46 wording (R-S-1). Then Gate 2 for M1.5 (human answers GQ-M1 to GQ-M4 below). Build starts only after that.
 
 ## Team State
-Define: PRD v5 Awaiting approval; blocked on Gate 1. M1 code unchanged and release-ready.
-Phase gates: Gate 1 (PRD) = awaiting human (v5) | Gate 2 (Design) = pending (M1 design approved; M1.5 ADRs not drafted)
-Review ledger: PRD v5 (Awaiting approval) | review round 1/1 closed | disputes: none
-ADR status: ADR-0001 to ADR-0007 = Accepted; no M1.5 ADRs drafted
+Design: M1.5 ADRs Proposed, awaiting Gate 2 human answers. M1 unchanged and release-ready.
+Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = awaiting human (M1.5 ADR-0008, ADR-0009 and amendment notes; M1 design approved)
+Review ledger: PRD v5 (Approved) | ADR-0008/0009 security review round 1/2 done, owner reply pending | disputes: none
+ADR status: ADR-0001..0007 = Accepted; ADR-0008 ui-delivery = Proposed; ADR-0009 ui-frontend-stack = Proposed
 Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 not started
 Last quality gate: PASS (cycle 34, M1); not run for M1.5
 
@@ -94,16 +93,18 @@ Last quality gate: PASS (cycle 34, M1); not run for M1.5
 - AD-64 (c32, supersedes c31): uvicorn proxy_headers=False set; gateway terminates TLS directly, no proxy in front. __main__.py, tests/unit/test_main_config.py.
 - AD-65 (c34): FR-33 PRD erratum E-1 recorded (session_id not stored in M1); human to confirm or request v5. prd.md section 16.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
+- AD-66 (c36): M1.5 auto-retry also continues when readiness says `ready`, not only `waking`, with a fresh /readyz fetch before each retry, any other state stops it, and at most about 5 retries per send (R-S-3). design.md 15.6, ADR-0009.
+- AD-67 (c36): M1.5 UI path is `/chat`; new setting `UI_ENABLED` defaults to on. ADR-0008.
+- AD-68 (c36): a network error before the first text while the engine is waking is handled like `model_warming`; a stopped partial answer is sent as context in the next turn, a failed one is not. design.md 15.6.
+- AD-69 (c36): FR-53 Hebrew/RTL is included via dir="auto" (low effort, low risk). ADR-0009.
+- AD-70 (c36): the admin retention notice takes the configured P0 content days from the server at startup (R-S-2), not a fixed "30 days"; PRD FR-46 wording to say messages and answers are stored (R-S-1), as a clarification, not a new version.
+
 
 ## Open Questions
-- Approve PRD v5? (a) approve as written (recommended); (b) feedback in Answers.
-- OQ-11 key retention in page: (a) page memory only (recommended); (b) sessionStorage; (c) opt-in localStorage.
-- OQ-12 browser-only history: (a) none (recommended); (b) opt-in localStorage history; (c) none plus Export button.
-- OQ-13 markdown: (a) plain text; (b) safe subset, raw HTML shown as text (recommended); (c) full markdown with highlighting.
-- OQ-14 cold start UX for invited users: (a) auto-retry while waking, then Retry button (recommended); (b) Retry button only; (c) (a) plus Wake button.
-- OQ-15 UI served from: (a) the gateway under a fixed path (recommended); (b) local file or separate host with CORS; (c) both.
-- OQ-16 conversation too long: (a) message suggesting a new chat (recommended); (b) drop oldest turns; (c) (a) plus one-click trim.
-- OQ-17 admin UI chats stored 30 days under P0 retention: (a) keep and state in notice (recommended); (b) per-request do-not-store switch; (c) per-key override that can only reduce retention.
-- FR-33 erratum E-1 (session_id not stored in M1) stays; session_id storage goes to the M2 PRD.
+- GQ-M1 ADR-0008 UI delivery: (a) gateway serves a fixed in-memory file list under /chat (recommended); (b) Starlette StaticFiles plus header middleware; (c) reverse-proxy container (adds a process, against NFR-9).
+- GQ-M2 ADR-0009 front-end stack: (a) plain modules, in-house markdown, no build step (recommended); (b) plus copied-in marked and DOMPurify; (c) Preact; (d) React or Svelte with a build toolchain.
+- GQ-M3 Hebrew/RTL (FR-53): (a) include via dir="auto" (recommended); (b) skip.
+- GQ-M4 Accept the one-line amendment notes on ADR-0005 (UI adds no runtime dependency) and ADR-0006 (x-lls-tier header on GET /v1/models)? (a) yes (recommended); (b) no.
+- Design approval: approve the M1.5 design after the architect's revision? Answer with the four answers above.
 
-## Loop Signal: block - awaiting PRD approval
+## Loop Signal: block - awaiting design decisions

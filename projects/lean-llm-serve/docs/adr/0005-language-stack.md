@@ -55,4 +55,6 @@ Option A. B is one point leaner on image size, but A keeps the M2 path short wit
 ## Decision
 - **Chosen:** option A. Python 3.12 with starlette, uvicorn, httpx and jsonschema as the only runtime dependencies (GQ-5). Email alerts use the standard library only.
 
+- **Amendment note (M1.5, pending Gate 2, 2026-11-21):** the web chat UI adds no runtime dependency (ADR-0008, ADR-0009). Its files are plain HTML/CSS/ES modules inside the package. Dev-only: Node's built-in test runner (Node already on the Mac, no packages), launched from pytest; never in the image.
+
 - Implementation note (H1, AD-58): ruff is the dev-only linter and formatter (AD-12); the quality gate checks `ruff check .` and `ruff format --check .`.

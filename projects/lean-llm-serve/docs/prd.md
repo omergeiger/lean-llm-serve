@@ -2,7 +2,7 @@
 
 | Version | Status | Date |
 |---|---|---|
-| v5 | Awaiting approval | 2026-11-21 |
+| v5 | Approved v5 | 2026-11-21 |
 
 ## 1. Objective
 
@@ -101,7 +101,7 @@ M1.5 adds one thing on top of the delivered M1 and changes nothing in it:
 2. No memory. Nothing is stored on the server for the UI, and nothing survives a page reload. The open page holds the current conversation and sends the earlier turns with each request.
 3. The same two tiers, keys, quotas, wake limits, budget cap and per-tier retention as M1.
 4. User docs updated for the UI (onboarding and operator guides).
-5. Requirements FR-35 to FR-52 and NFR-14 to NFR-20. Every M1 requirement (FR-1 to FR-34, NFR-1 to NFR-13) is unchanged, including erratum E-1 (FR-33: `session_id` is accepted but not stored). The only addition to M1 API responses is the `x-lls-tier` header on `GET /v1/models` (FR-46, FR-52).
+5. Requirements FR-35 to FR-53 and NFR-14 to NFR-20. Every M1 requirement (FR-1 to FR-34, NFR-1 to NFR-13) is unchanged, including erratum E-1 (FR-33: `session_id` is accepted but not stored). The only addition to M1 API responses is the `x-lls-tier` header on `GET /v1/models` (FR-46, FR-52).
 
 ## 5. Non-Goals
 
@@ -118,7 +118,7 @@ M1.5 adds one thing on top of the delivered M1 and changes nothing in it:
 
 **M1.5 non-goals (the web chat UI does not include):**
 
-- Conversation history or memory of any kind: no server-side storage of UI conversations, no history list and nothing kept across reloads. This is deferred to M2 together with `session_id` storage. Browser-only history is raised only as OQ-12 and is not assumed.
+- Conversation history or memory of any kind: no server-side storage of UI conversations, no history list and nothing kept across reloads. This is deferred to M2 together with `session_id` storage. No browser-only history either (OQ-12 closed: none).
 - User accounts, login other than entering an existing API key, signup, password reset or key self-service.
 - An admin console in the browser (key management, usage or budget views). These stay on the M1 operator tooling.
 - Tool calls, web search, file or image upload, voice, or agent features in the UI (M2+).
@@ -212,24 +212,25 @@ Priority: **Must** = needed for M1 acceptance; **Should** = in M1 unless the des
 
 Priority for this group: **Must** = needed for M1.5 acceptance; **Should** = in M1.5 unless the M1.5 design shows it costs too much (decided at the M1.5 Gate 2). *Serves:* chat users (admin and invited) unless stated otherwise.
 
-- **FR-35 (Must):** A user opens the chat UI at one documented HTTPS address in a supported browser (NFR-18). The documented address is the full `https://<gateway-ip>/<path>` URL. There is no HTTP-to-HTTPS redirect in M1.5, so `http://` addresses are not supported. Nothing is installed and there is no signup. Where the UI is served from is decided by OQ-15. **Exception to FR-9 (FR-9 text unchanged):** a browser cannot send a bearer token when it first opens a page, so the UI's static files (page, scripts, styles, icons) load without a key. They hold no data, no secret and nothing specific to a user. FR-9 still applies to every API route.
-- **FR-36 (Must):** Before the first message, the UI asks for an existing M1 API key in a masked field. The key is sent only as the bearer token on requests to the gateway. It is never put in a URL, the page title, browser history, console output or logs, and never sent to any other origin. How long the page keeps it is decided by OQ-11. A "Forget key" control clears the key and the conversation. On `unauthenticated` (401) the UI asks for the key again and keeps the message the user typed.
+- **FR-35 (Must):** A user opens the chat UI at one documented HTTPS address in a supported browser (NFR-18). The documented address is the full `https://<gateway-ip>/<path>` URL. There is no HTTP-to-HTTPS redirect in M1.5, so `http://` addresses are not supported. Nothing is installed and there is no signup. The existing gateway serves the UI from its own origin under one fixed path, not a catch-all at `/` (OQ-15 closed: a); the exact path is a design decision. **Exception to FR-9 (FR-9 text unchanged):** a browser cannot send a bearer token when it first opens a page, so the UI's static files (page, scripts, styles, icons) load without a key. They hold no data, no secret and nothing specific to a user. FR-9 still applies to every API route.
+- **FR-36 (Must):** Before the first message, the UI asks for an existing M1 API key in a masked field. The key is sent only as the bearer token on requests to the gateway. It is never put in a URL, the page title, browser history, console output or logs, and never sent to any other origin. The page keeps the key in page memory only: never in sessionStorage, localStorage, cookies or any other browser storage, so it is gone on reload or tab close and must be entered again. The masked field allows the browser's own password manager to fill it (OQ-11 closed: a). A "Forget key" control clears the key and the conversation. On `unauthenticated` (401) the UI asks for the key again and keeps the message the user typed.
 - **FR-37 (Must):** The UI is an ordinary API client. It uses only `POST /v1/chat/completions`, `GET /v1/models` and the unauthenticated readiness endpoint. It has no private or privileged route, cannot choose or raise its tier, and is subject to the same quotas, wake limits, budget stages and retention as any client of that key. It sends no tool fields and no session or conversation ID.
 - **FR-38 (Must):** The user writes a message and sends it with a Send button. On desktop the Enter key also sends (Shift+Enter adds a new line). On touch devices only the Send button sends, and Enter adds a new line. The UI shows the conversation as a thread of user and assistant turns. With each request it sends the full current conversation (earlier user and assistant turns, in order) as the `messages` list.
 - **FR-39 (Must):** Every chat request uses `stream: true`. Assistant text appears progressively as chunks arrive, and the turn is marked complete when the stream ends. If the finish reason shows the output limit was reached, the turn carries a visible "cut off at the length limit" note.
 - **FR-40 (Must):** While a request is waiting or streaming, a Stop control cancels it by closing the connection, so the service removes or stops it and frees the capacity (FR-16). Any partial text stays visible, marked as stopped. On the deployed service, stopping generation on the GPU host is best effort, as FR-16 allows. Each page has at most one request in flight, and Send is disabled until it finishes or is stopped.
-- **FR-41 (Must):** A "New chat" control clears the conversation in the page. The service stores nothing for the UI: no UI-specific table, file, endpoint, cookie or server-side session. Normal M1 per-tier handling of each chat request (FR-24) still applies. Reloading or closing the page discards the conversation, unless OQ-12 decides otherwise.
-- **FR-42 (Must):** Every error code in FR-8 is shown as a short plain-language message. For codes that carry a retry-after, the message says when to retry. After any error, the user's message is kept so they can retry without retyping. An error frame in the middle of a stream, or a dropped connection, keeps the partial text, marks the turn as failed and offers a retry. When the conversation exceeds the input limit (`request_too_large`), the UI says the conversation is too long and offers a new chat, handled as decided by OQ-16. The "too long" message follows the server's own check, which may be conservative near the limit (for example while the engine is asleep, a conversation close to the limit can be refused and then accepted once the engine is warm).
-- **FR-43 (Must):** After the key is accepted, the UI shows the served model's name (from `GET /v1/models`) and whether the model is ready, starting or asleep (from readiness). Until the first text of an answer arrives, the UI shows a waiting status with the elapsed time and says a cold start can take up to about 5 minutes. On `model_warming` it follows the behavior decided by OQ-14. Any automatic retry runs only while readiness reports the engine as starting (`waking`). If readiness reports `asleep` after a wake was seen (the wake failed or timed out), automatic retry stops and a manual Retry is offered, so an automatic retry never starts a new wake. Automatic retry also stops within the NFR-6 cold-start limit plus the retry-after hint and can be cancelled with Stop. Readiness is polled only while a request is waiting, never continuously.
-- **FR-44 (Must):** Model output and user text are never interpreted as HTML or script. They are shown as plain text, or as a safe markdown subset if OQ-13 chooses that, with raw HTML shown as text. Links in model output are never followed or prefetched automatically. A link opens only on a click, in a new tab with no referrer and no opener.
+- **FR-41 (Must):** A "New chat" control clears the conversation in the page. The service stores nothing for the UI: no UI-specific table, file, endpoint, cookie or server-side session. Normal M1 per-tier handling of each chat request (FR-24) still applies. The page keeps no history in the browser either: reloading or closing the page discards the conversation (OQ-12 closed: a).
+- **FR-42 (Must):** Every error code in FR-8 is shown as a short plain-language message. For codes that carry a retry-after, the message says when to retry. After any error, the user's message is kept so they can retry without retyping. An error frame in the middle of a stream, or a dropped connection, keeps the partial text, marks the turn as failed and offers a retry. When the conversation exceeds the input limit (`request_too_large`), the UI shows a clear "this conversation is too long, start a new chat" message with a New chat control, plus a one-click "continue with recent turns only" option. That option drops the oldest turns until the conversation fits and shows a visible note in the thread that earlier turns were left out. It happens only when the user clicks it, never automatically, and nothing is stored (OQ-16 closed: c). The "too long" message follows the server's own check, which may be conservative near the limit (for example while the engine is asleep, a conversation close to the limit can be refused and then accepted once the engine is warm).
+- **FR-43 (Must):** After the key is accepted, the UI shows the served model's name (from `GET /v1/models`) and whether the model is ready, starting or asleep (from readiness). Until the first text of an answer arrives, the UI shows a waiting status with the elapsed time and says a cold start can take up to about 5 minutes. On `model_warming` the UI shows "starting the model" with a countdown and retries automatically after the retry-after hint (OQ-14 closed: a). Any automatic retry runs only while readiness reports the engine as starting (`waking`). If readiness reports `asleep` after a wake was seen (the wake failed or timed out), automatic retry stops and a manual Retry is offered, so an automatic retry never starts a new wake. Automatic retry also stops within the NFR-6 cold-start limit plus the retry-after hint and can be cancelled with Stop. Readiness is polled only while a request is waiting, never continuously.
+- **FR-44 (Must):** Model output and user text are never interpreted as HTML or script. They are shown as a safe markdown subset (paragraphs, lists, bold and italic, inline code, code blocks, links) with raw HTML shown as text and no syntax highlighting (OQ-13 closed: b). Links in model output are never followed or prefetched automatically. A link opens only on a click, in a new tab with no referrer and no opener.
 - **FR-45 (Must):** The page loads every asset (scripts, styles, fonts, icons) from its own origin. At run time it contacts only the gateway API. There is no CDN, external font, analytics, telemetry or error-reporting service.
-- **FR-46 (Must):** The UI shows the tier the key got and a short data notice that matches it. The tier comes from the `x-lls-tier` response header, which `GET /v1/models` also returns (an additive header allowed by FR-52), so the tier is known as soon as the key is accepted and before the first answer, even during a cold start. The notice says: completed admin (P0) answers are stored by the service for 30 days for debugging (stopped or failed turns are not); invited (P1) content is not stored by the service; prompts are processed by a third-party GPU provider; the conversation is lost on reload.
+- **FR-46 (Must):** The UI shows the tier the key got and a short data notice that matches it. The tier comes from the `x-lls-tier` response header, which `GET /v1/models` also returns (an additive header allowed by FR-52), so the tier is known as soon as the key is accepted and before the first answer, even during a cold start. The notice says: completed admin (P0) answers are stored by the service for 30 days for debugging (stopped or failed turns are not); invited (P1) content is not stored by the service; prompts are processed by a third-party GPU provider; the conversation is lost on reload. Admin UI chats stay under M1 retention unchanged (OQ-17 closed: a).
 - **FR-47 (Should):** Each completed assistant turn has a Copy control that copies its raw text.
 - **FR-48 (Should):** A Regenerate control resends the conversation up to the last user message and replaces the last assistant turn.
 - **FR-49 (Should):** If the conversation is not empty, the browser asks for confirmation before the page is reloaded or closed. On iOS Safari this is best effort, because that browser does not reliably show the prompt.
-- **FR-50 (Must):** The UI behaviors in FR-36 to FR-46 are covered by automated tests that run in the existing quality gate on a GPU-less Mac with the mock engine and no network access. The UI's logic (for example stream parsing, error mapping, the retry rule and markdown escaping) may be tested with a JavaScript runtime already on the Mac, using only its built-in test runner and no packages, run from the existing Python test suite. The service-side behaviors (response headers, asset size, external-URL scan, Stop against a real local server process, data-store checks) are tested in Python. Behaviors that only a real browser can check (DOM and keyboard behavior, NFR-18 browser support and NFR-19 accessibility) are on a written manual checklist in the repository, run and recorded before M1.5 Release-ready. The test tooling must stay within D3 and D10: browser automation tools (for example Playwright) are used only if the human approves them under D10.
+- **FR-50 (Must):** The UI behaviors in FR-36 to FR-46 are covered by automated tests that run in the existing quality gate on a GPU-less Mac with the mock engine and no network access. The UI's logic (for example stream parsing, error mapping, the retry rule and markdown escaping) may be tested with a JavaScript runtime already on the Mac, using only its built-in test runner and no packages, run from the existing Python test suite. The service-side behaviors (response headers, asset size, external-URL scan, Stop against a real local server process, data-store checks) are tested in Python. Behaviors that only a real browser can check (DOM and keyboard behavior, NFR-18 browser support and NFR-19 accessibility) are on a written manual checklist in the repository. Agents write the checklist and mark it as a human runbook step. The human runs it at first deploy of M1.5, like SM-8 and NFR-16; it does not block M1.5 Release-ready. The test tooling must stay within D3 and D10: browser automation tools (for example Playwright) are used only if the human approves them under D10.
 - **FR-51 (Must):** The invited-user onboarding guide and the operator guide gain a chat UI section: the address, how the key is entered and held, that nothing is kept across reloads, what the tier-specific data notice means, cold-start and busy behavior, and the error messages. The address is given as the full `https://<gateway-ip>/<path>` URL (FR-35). The API reference changes only if the M1.5 design adds a route or header (it documents the `x-lls-tier` header on `GET /v1/models`, FR-46).
 - **FR-52 (Must):** Adding the UI changes no M1 API behavior, error code, limit, default or configuration meaning, and the existing M1 automated test suite passes without changes to its assertions. The UI's static files are served under one fixed path (not a catch-all at `/`), so unknown routes keep the M1 JSON 404 error. The only allowed addition to M1 API responses is the `x-lls-tier` header on `GET /v1/models` (FR-46); security headers apply to UI responses only (NFR-20). Deploying M1.5 needs no new cloud resource, paid item, provider credential or secret beyond M1's. *Serves: admin, all M1 clients.*
+- **FR-53 (Should, added at Gate 1 approval):** The UI displays Hebrew and mixed Hebrew/English text readably, for example by setting each message's text direction automatically from its content, in both user and assistant turns and in the input box. This is in M1.5 only if the M1.5 design finds it low effort and low risk; otherwise the architect records why in the M1.5 ADR and it is skipped. It adds no dependency beyond D3 and changes no other requirement.
 
 ## 8. Non-Functional Requirements
 
@@ -311,7 +312,7 @@ Everything in the section 4 M1 list and FR-1 to FR-34: OpenAI-compatible chat-co
 
 ### M1.5 - Web chat UI (in scope for this PRD, added in v5)
 
-This milestone comes after M1 and before M2. It is a lean, ChatGPT-like browser chat page on top of the existing API, with streaming, the same keys and tiers, and no memory (section 4 M1.5 scope, FR-35 to FR-52, NFR-14 to NFR-20). Built only after PRD v5 is approved (Gate 1) and the M1.5 design is approved (Gate 2). That design adds new ADRs only for what M1.5 adds (how the UI is served, the front-end stack). ADR-0001 to ADR-0007 stay accepted unless a short amendment is needed.
+This milestone comes after M1 and before M2. It is a lean, ChatGPT-like browser chat page on top of the existing API, with streaming, the same keys and tiers, and no memory (section 4 M1.5 scope, FR-35 to FR-53, NFR-14 to NFR-20). Built only after PRD v5 is approved (Gate 1) and the M1.5 design is approved (Gate 2). That design adds new ADRs only for what M1.5 adds (how the UI is served, the front-end stack). ADR-0001 to ADR-0007 stay accepted unless a short amendment is needed.
 
 **What M1.5 must avoid blocking for M2:** the page keeps its conversation as a plain ordered list of messages. That lets M2 later add a session ID, server-side history and memory, and the display of tool calls and results, without a rewrite. M1.5 builds none of these, sends no `session_id` (erratum E-1 stays), and adds no server-side state that M2's memory design would have to work around.
 
@@ -352,48 +353,27 @@ This list is direction only. None of it is built until the human approves an M2 
 - **A-10:** NFR-3 and NFR-4 are expected to be met warm on the recommended engine host (estimate from second-hand benchmarks, unverified until measured at first deploy). If measurement shows a gap, a PRD change request is raised.
 - **A-11 (M1.5):** current browsers accept the gateway's Let's Encrypt IP-address certificate (A-9) for a web page just as API clients do, so the UI needs no domain name. This is checked at first deploy. If it fails, a PRD change request is raised.
 - **A-12 (M1.5):** UI use is light (a handful of conversations a day) and fits within the existing quotas, wake limits and the $20 cap with no change to any figure.
-- **A-13 (M1.5):** the default input limit of 6,144 tokens limits a UI conversation to roughly 5-20 turns, depending on answer length (about 5 with 1,000-token answers, about 15 with 400-token answers). Invited users also have a 1,024-token output cap (admin 2,048), so long P1 answers often end with the FR-39 "cut off" note. This is acceptable for M1.5. Longer conversations wait for M2 memory or a later change to the limit by configuration.
+- **A-13 (M1.5):** the default input limit of 6,144 tokens limits a UI conversation to roughly 5-20 turns, depending on answer length (about 5 with 1,000-token answers, about 15 with 400-token answers). Invited users also have a 1,024-token output cap (admin 2,048), so long P1 answers often end with the FR-39 "cut off" note. Accepted by the human at Gate 1 as a known M1.5 limit. Any later context or slot tuning happens after deployment by configuration only (AD-9), with no code change; longer conversations otherwise wait for M2 memory. FR-42's "continue with recent turns only" option eases the limit without storing anything.
 
 ## 13. Open Questions
 
-**Open for Gate 1 (PRD v5, M1.5).** Each question has options and a PM recommendation. These are product questions only; how each choice is built is decided at the M1.5 Gate 2.
+**Open.** (none)
 
-- **OQ-11 Key handling in the page (FR-36):** how long does the page keep the key?
-  - (a) In page memory only. The key is gone on reload or tab close and must be entered again. The masked field allows the browser's own password manager to fill it.
-  - (b) sessionStorage. The key survives a reload in the same tab and is cleared when the tab closes. The conversation is still lost on reload.
-  - (c) localStorage with a "remember on this device" opt-in. The key persists until "Forget key" is used.
-  - **Recommendation: (a).** It matches "nothing kept across reloads" and keeps the key in the fewest places. Password-manager autofill removes most of the friction.
-- **OQ-12 Browser-only history (FR-41):** should the page keep any history?
-  - (a) None. A reload clears everything, as decided for M1.5.
-  - (b) Opt-in browser-only history (localStorage) of recent conversations, never sent to the server.
-  - (c) No history, but an "Export conversation" button that downloads it as a text or markdown file.
-  - **Recommendation: (a).** It follows the decision and leaves history to M2 memory. (c) is a cheap add-on if wanted, since it stores nothing.
-- **OQ-13 Markdown rendering (FR-44):** how are answers displayed?
-  - (a) Plain text, keeping line breaks and spacing.
-  - (b) A safe markdown subset (paragraphs, lists, bold and italic, inline code, code blocks, links), with raw HTML shown as text and no syntax highlighting.
-  - (c) Full markdown with syntax highlighting and tables.
-  - **Recommendation: (b).** Chat answers are written in markdown and read poorly as raw text. The subset keeps the size (NFR-15) and the risk (FR-44) small. Whether it is hand-written or a small library is the architect's call under D3.
-- **OQ-14 Model-warming UX (FR-43):** what happens when an invited user gets `model_warming`? (Admin requests already wait in the queue for up to 300 s.)
-  - (a) The page shows "starting the model" with a countdown and retries automatically after the retry-after hint, up to the cold-start limit, but only while readiness says the model is starting. If the wake fails (readiness returns to asleep), it stops and offers a Retry button. The user can cancel.
-  - (b) The page shows the message and a Retry button. The user retries by hand.
-  - (c) As (a), plus a "Wake model" button shown when readiness says the model is asleep.
-  - **Recommendation: (a).** It is the least confusing. Retries only join a wake already in progress, so they never spend one of the invited key's 2 daily wakes (FR-21, FR-43). (c) adds a second way to spend wakes for little gain.
-- **OQ-15 Where the UI is served from (FR-35, FR-45):**
-  - (a) Same origin. The existing gateway serves the page's static files at its own HTTPS address under one fixed path (for example `/chat`), not a catch-all at `/` (FR-52). There is no CORS, no new dependency, no new host, process or port.
-  - (b) The UI is a single file the user opens locally, or a page on separate static hosting. The gateway allows that origin with CORS.
-  - (c) Both, with (a) as the default.
-  - **Recommendation: (a)** (architect agrees: feasible at no cost). It means one address to share and no cross-origin settings to secure, and the gateway already runs TLS. (b) adds CORS settings and a second origin that holds the key. The exact path and how the files are bundled are design decisions.
-- **OQ-16 Conversation too long (FR-42, A-13):** what happens when the conversation passes the input limit?
-  - (a) A clear message: "this conversation is too long, start a new chat (you can copy what you need first)".
-  - (b) The page drops the oldest turns to fit the limit and shows a visible note that earlier turns were left out.
-  - (c) (a) by default, with a one-click "continue with recent turns only" option that does (b).
-  - **Recommendation: (a)** for M1.5. It is simple and honest. Automatic trimming is a form of memory management that belongs with M2. (c) is acceptable if the human prefers it.
-- **OQ-17 Admin chats and retention (FR-46, section 9):** admin (P0) UI chats are stored for 30 days, like any P0 request, because M1 retention applies unchanged.
-  - (a) Keep it as is, and state it in the UI's data notice.
-  - (b) Do not store admin content when it comes from the UI. This would need a new per-request field or header (a new API surface any P0 client could use) and a change to M1's FR-24 behavior, which conflicts with FR-52.
-  - (c) Allow a per-key retention override, so the admin can use a separate P0 key with content retention of 0 days for chat. M1 sets retention per tier only (FR-10, FR-24), so this is also an M1 change: a small key-table change and a key-tool option, with FR-10/FR-24 rewording and an ADR-0007 amendment. The override can only reduce retention, never raise it above the tier's (P1 stays 0).
-  - Neither (b) nor (c) blocks M2. Stored admin chats are small (the whole conversation per turn, up to about 25 KB), and the admin can already purge them early by time range (FR-25).
-  - **Recommendation: (a).** It needs no M1 change, and the notice keeps it transparent. If the human does not want (a), choose (c), reduce-only, over (b).
+**Closed at Gate 1 (PRD v5, M1.5).** OQ-11 to OQ-17 were answered by the human when approving v5 (2026-11-21) and folded into the approved text without a new version:
+
+- **OQ-11 (closed): (a)** the key is kept in page memory only. -> FR-36.
+- **OQ-12 (closed): (a)** no browser history. -> FR-41, section 5.
+- **OQ-13 (closed): (b)** a safe markdown subset, raw HTML shown as text, no syntax highlighting. -> FR-44.
+- **OQ-14 (closed): (a)** auto-retry only while readiness says the model is waking, then a manual Retry. -> FR-43.
+- **OQ-15 (closed): (a)** the gateway serves the UI under one fixed path. -> FR-35, FR-52.
+- **OQ-16 (closed): (c)** a clear "this conversation is too long, start a new chat" message, plus a one-click "continue with recent turns only" option that drops the oldest turns to fit and shows a visible note that earlier turns were left out; nothing stored. -> FR-42.
+- **OQ-17 (closed): (a)** admin (P0) UI chats stay stored for 30 days under M1 retention, and the UI data notice says so. -> FR-46, section 9.
+
+Other Gate 1 answers on v5 (closed):
+
+- **Manual browser checklist:** run by the human at first deploy of M1.5 (like SM-8 and NFR-16); it does not block M1.5 Release-ready; agents write it and mark it as a human runbook step. -> FR-50.
+- **Hebrew and right-to-left text:** Should, for Design; in only if low effort and low risk, otherwise the architect records why in the M1.5 ADR and skips it. -> FR-53.
+- **Short conversations:** accepted as a known M1.5 limit; later tuning by configuration only. -> A-13.
 
 **Closed.** OQ-1 to OQ-10 were answered by the human at Gate 1 round 1:
 
@@ -446,6 +426,7 @@ Gate 2 round 2 decisions folded into v4 (closed):
 | R-A-18 | architect | v5 | **OQ-17 impact:** (a) needs nothing. (b) adds a per-request field or header (a new API surface any P0 client could use) and changes FR-24, which conflicts with FR-52. (c) adds a per-key `content_days` override: one key-table migration and an `lls keys set` flag (about 30 lines plus tests), with FR-10/FR-24 rewording and an ADR-0007 amendment. It must be reduce-only (never above the tier; P1 stays 0). Neither blocks M2. Note: P0 chats store the whole conversation on each turn (up to about 25 KB a turn), which is negligible, and FR-25 purge by time range covers it. Fix: keep recommendation (a); if not (a), prefer (c) and state reduce-only. | Accepted | OQ-17 options carry the impact notes; recommendation (a), else (c) reduce-only. |
 | R-A-19 | architect | v5 | **Mobile details (FR-38, FR-49; nit):** Enter-to-send is awkward on touch keyboards, and iOS Safari does not reliably fire the leave-page prompt. Fix: FR-38 makes Enter send on desktop, while on touch devices only the Send button sends; FR-49 is best effort on iOS. | Accepted | FR-38: Enter sends on desktop only; FR-49 best effort on iOS Safari. |
 | R-A-20 | architect | v5 | **Gate false positive (FR-50, info, no PRD change):** the quality gate's secret-scan pattern (`api[_-]?key`, `token`, `passw(or)?d` followed by `:` or `=`) matches ordinary UI code such as `apiKey = ...`. The design will use names that avoid the pattern, without weakening the scan. Recorded so it is not mistaken for a leak. | Accepted | Information only, no PRD change; the design avoids names that trip the secret scan without weakening it. |
+| R-H-1 | human (Gate 1) | v5 | Approved v5 with answers to OQ-11 to OQ-17, the FR-50 manual checklist timing, Hebrew/RTL (Should) and A-13. | Accepted | Header set to Approved v5; answers folded in and OQ-11 to OQ-17 closed without a new version, as the human instructed. |
 
 ## 15. Disputed - for Human Decision
 
@@ -457,6 +438,18 @@ Gate 2 round 2 decisions folded into v4 (closed):
 
 - **E-1 (FR-33, 2026-11-21, Release-ready):** in M1 a client `session_id` (or `user`) is accepted, validated (1 to 64 characters of `[A-Za-z0-9_-]`) and passed to the scheduler, but it is not stored in request metadata. It has no effect on generation. Reason: storing it would add a client-supplied value to the metadata store for no M1 use (security SM-7 review). This records shipped behavior under assumed option (a) during the unattended run (O3); FR-33's intent (reserved and accepted for M2) is unchanged. Storing it per request row stays an M2 extension point (design.md section 12). Flagged for human review; if the human wants it stored in M1, that is a v5 change.
 
+- **v5 approval - 2026-11-21 -** The human approved v5 at Gate 1 and told the PM to fold in the answers without opening a new version. Header set to `Approved v5`. Changes, each from the human's "PRD v5 answers (Gate 1, 2026-11-21)":
+  1. FR-35, FR-52: UI served by the gateway under one fixed path (OQ-15 a).
+  2. FR-36: key kept in page memory only (OQ-11 a).
+  3. FR-41 and section 5: no browser history (OQ-12 a).
+  4. FR-42: "too long" message plus a one-click "continue with recent turns only" option with a visible note; nothing stored (OQ-16 c).
+  5. FR-43: auto-retry while readiness says waking, then manual Retry (OQ-14 a).
+  6. FR-44: safe markdown subset, raw HTML as text, no syntax highlighting (OQ-13 b).
+  7. FR-46: admin UI chats stay under M1 retention, notice says so (OQ-17 a).
+  8. FR-50: the manual browser checklist is a human runbook step run at first deploy; it does not block M1.5 Release-ready.
+  9. New FR-53 (Should): Hebrew and mixed Hebrew/English text, only if low effort and low risk, else recorded in the M1.5 ADR and skipped. Section 4 item 5 and section 11 now say FR-35 to FR-53.
+  10. A-13: accepted as a known limit; later tuning by configuration only.
+  11. Section 13: OQ-11 to OQ-17 closed. Section 14: R-H-1 added. Every M1 requirement is unchanged.
 - **v5 - 2026-11-21 -** v4 plus the M1.5 scope (web chat UI), following the human's "M1.5 definition (2026-11-21)" answer and override O5. Status `Awaiting approval` (Gate 1). Review: one architect round (round 1, the only round planned by O5) on v5, closed in cycle 35; comments R-A-6 to R-A-20 all accepted and applied in v5 before submission; no disputes. The security-engineer reviews at the start of Design. Every M1 requirement (FR-1 to FR-34, NFR-1 to NFR-13, SM-1 to SM-7, A-1 to A-10) is unchanged, and erratum E-1 stays. Changes:
   1. Header: v5, Draft.
   2. Section 1: two sentences added describing M1.5.

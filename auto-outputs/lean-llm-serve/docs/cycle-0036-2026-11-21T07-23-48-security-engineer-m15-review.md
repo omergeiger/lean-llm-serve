@@ -1,0 +1,3 @@
+# Security-engineer turn, cycle 36
+
+Review round 1 of 2 of ADR-0008, ADR-0009, design.md section 15. R-S-1..R-S-13, nothing blocking. Fix before Gate 2: R-S-1 (P0 notice must say messages and answers are stored), R-S-2 (retention days substituted at startup, not hard-coded 30), R-S-3 (fresh /readyz before each auto-retry, only exact waking/ready continues, cap about 5 retries). Others are build-time hardening: extra headers, link rendering with host suffix and bidi stripping, wider forbidden-API scan, fetch options, look-alike page mitigation, render throttle, static route tests. Threat model section 16 added (T44-T51, R40-R42).
