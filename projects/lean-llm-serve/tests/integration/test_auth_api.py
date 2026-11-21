@@ -123,9 +123,7 @@ def test_test_resolver_exists_only_behind_test_mode():
 
 
 def test_default_auth_mode_is_keys_and_file_store_is_created(tmp_path):
-    s = load_settings(
-        {"LLS_TEST_MODE": "1", "DEPLOYMENT_ID": "d", "ENGINE_HOST": "mock", "DATA_DIR": str(tmp_path / "d")}
-    )
+    s = load_settings({"LLS_TEST_MODE": "1", "DEPLOYMENT_ID": "d", "ENGINE_HOST": "mock", "DATA_DIR": str(tmp_path / "d")})
     assert s.auth_mode == "keys"
     app = create_app(s)
     assert (tmp_path / "d" / "lls.db").exists()

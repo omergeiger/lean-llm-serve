@@ -102,11 +102,23 @@ async def drop_before_start(app, secret: str, body: dict) -> None:
 
     raw = json.dumps({"stream": True, "max_tokens": 50, **body}).encode()
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
-        "path": "/v1/chat/completions", "raw_path": b"/v1/chat/completions", "query_string": b"", "root_path": "",
-        "server": ("test", 80), "client": ("c", 1),
-        "headers": [(b"host", b"test"), (b"authorization", f"Bearer {secret}".encode()),
-                    (b"content-type", b"application/json"), (b"content-length", str(len(raw)).encode())],
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/chat/completions",
+        "raw_path": b"/v1/chat/completions",
+        "query_string": b"",
+        "root_path": "",
+        "server": ("test", 80),
+        "client": ("c", 1),
+        "headers": [
+            (b"host", b"test"),
+            (b"authorization", f"Bearer {secret}".encode()),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(raw)).encode()),
+        ],
     }
     sent = False
 

@@ -20,8 +20,10 @@ def env(tmp_path):
     e = {**BASE_ENV, "AUTH_MODE": "keys", "DATA_DIR": str(tmp_path)}
     s = Store.open(tmp_path / "lls.db")
     for rid, ts, key, cid in ((1, T1, "key-a", CID1), (2, T2, "key-b", CID2)):
-        s.conn.execute("INSERT INTO content VALUES (?, ?, ?, ?, ?, ?)",
-                       (rid, ts, key, cid, json.dumps([{"role": "user", "content": f"q{rid}"}]), f"answer{rid}"))
+        s.conn.execute(
+            "INSERT INTO content VALUES (?, ?, ?, ?, ?, ?)",
+            (rid, ts, key, cid, json.dumps([{"role": "user", "content": f"q{rid}"}]), f"answer{rid}"),
+        )
     s.close()
     return e
 
@@ -48,8 +50,14 @@ def test_get_by_either_id_form_returns_only_that_row(env, ident):
     code, out, _ = lls(env, "content", "get", ident)
     row = json.loads(out)
     assert code == 0 and out.count("\n") == 1
-    assert row == {"request_id": 1, "response_id": CID1, "ts": "2026-11-01T12:00:00+00:00", "key_id": "key-a",
-                   "messages": [{"role": "user", "content": "q1"}], "completion": "answer1"}
+    assert row == {
+        "request_id": 1,
+        "response_id": CID1,
+        "ts": "2026-11-01T12:00:00+00:00",
+        "key_id": "key-a",
+        "messages": [{"role": "user", "content": "q1"}],
+        "completion": "answer1",
+    }
 
 
 @pytest.mark.parametrize("ident", ["99", "chatcmpl-" + "c" * 24])

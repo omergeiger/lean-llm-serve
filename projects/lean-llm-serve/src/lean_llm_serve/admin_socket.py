@@ -64,8 +64,12 @@ def commands(host: Any, budget: Any, alerts: Any = None) -> dict[str, Handler]:
     async def alerts_test() -> dict[str, Any]:
         return await alerts.send_test()  # {"sent": bool, "error"?: class name}; never the address or a server reply
 
-    table = {"engine_wake": engine_wake, "engine_sleep": engine_sleep, "engine_status": engine_status,
-             "budget_reload": budget_reload}
+    table = {
+        "engine_wake": engine_wake,
+        "engine_sleep": engine_sleep,
+        "engine_status": engine_status,
+        "budget_reload": budget_reload,
+    }
     if alerts is not None:
         table["alerts_test"] = alerts_test
     return table
@@ -137,8 +141,7 @@ async def serve(
                 await reply(writer, {"ok": True, **result})
             except ApiError as exc:
                 outcome = f"error={exc.code}"
-                await reply(writer, {"ok": False, "error": exc.code, "message": exc.message,
-                                     "retry_after_s": exc.retry_after_s})
+                await reply(writer, {"ok": False, "error": exc.code, "message": exc.message, "retry_after_s": exc.retry_after_s})
             except Exception as exc:
                 outcome = f"error={type(exc).__name__}"
                 await reply(writer, {"ok": False, "error": "internal_error"})

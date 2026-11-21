@@ -42,8 +42,14 @@ class Rig:
         self.ledger = WakeLedger(self.store, self.clock)
         self.budget = Budget(self.store, self.clock, BudgetConfig(budget_usd=10.0, fixed_usd=0.0))
         self.sender = sender or MockSender()
-        self.cfg = AlertConfig(to=to, sender_addr="lls@example.com", deployment_id="test-1", retry_delays_s=delays,
-                               attempt_deadline_s=5.0, kind="mock")
+        self.cfg = AlertConfig(
+            to=to,
+            sender_addr="lls@example.com",
+            deployment_id="test-1",
+            retry_delays_s=delays,
+            attempt_deadline_s=5.0,
+            kind="mock",
+        )
         self.alerts = Alerts(self.store, self.clock, self.cfg, self.sender)
         self.budget.on_stage = self.alerts.on_stage
 
@@ -77,8 +83,10 @@ def test_each_stage_sends_one_email_with_stage_estimate_cap_and_how_to_raise_it(
             await r.hours(hrs)
             await r.settle()
         assert [m["Subject"] for m in r.sender.sent] == [
-            "[lean-llm-serve] Budget 70% reached (2026-11)", "[lean-llm-serve] Budget 85% reached (2026-11)",
-            "[lean-llm-serve] Budget 100% reached (2026-11)"]
+            "[lean-llm-serve] Budget 70% reached (2026-11)",
+            "[lean-llm-serve] Budget 85% reached (2026-11)",
+            "[lean-llm-serve] Budget 100% reached (2026-11)",
+        ]
         warn = r.sender.sent[0]
         body = warn.get_content()
         assert warn["To"] == TO and warn["From"] == "lls@example.com"
@@ -294,8 +302,16 @@ def test_stage_and_alert_row_are_one_transaction_and_a_failed_record_never_stops
 
 
 def test_cli_alerts_status_is_ok_with_a_smtp_user_and_password_file(sockdir):
-    env = {**BASE_ENV, "AUTH_MODE": "keys", "DATA_DIR": sockdir, "ALERT_EMAIL_TO": TO, "ALERT_EMAIL_FROM": "lls@example.com",
-           "SMTP_HOST": "smtp.example.com", "SMTP_USER": "u", "SMTP_PASSWORD_FILE": os.path.join(sockdir, "pw")}
+    env = {
+        **BASE_ENV,
+        "AUTH_MODE": "keys",
+        "DATA_DIR": sockdir,
+        "ALERT_EMAIL_TO": TO,
+        "ALERT_EMAIL_FROM": "lls@example.com",
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_USER": "u",
+        "SMTP_PASSWORD_FILE": os.path.join(sockdir, "pw"),
+    }
     code, out, _ = lls(env, "alerts", "status")  # the CLI never reads the password file
     assert code == 0 and "alerts: ok" in out
 
@@ -362,11 +378,18 @@ def test_message_has_no_prompt_key_or_key_id_and_header_injection_is_impossible(
         build_message(bad, row, [])
 
 
-@pytest.mark.parametrize("var,val", [("ALERT_EMAIL_TO", "a@example.com\r\nBcc: x@example.com"),
-                                     ("ALERT_EMAIL_FROM", "Evil <a@example.com>"), ("ALERT_EMAIL_TO", "not-an-address"),
-                                     ("ALERT_EMAIL_FROM", "a@example.com,b@example.com"),
-                                     ("ALERT_EMAIL_TO", "a@exam\u2028ple.com"), ("ALERT_EMAIL_TO", "jos\u00e9@example.com"),
-                                     ("ALERT_EMAIL_TO", "a@b@example.com")])
+@pytest.mark.parametrize(
+    "var,val",
+    [
+        ("ALERT_EMAIL_TO", "a@example.com\r\nBcc: x@example.com"),
+        ("ALERT_EMAIL_FROM", "Evil <a@example.com>"),
+        ("ALERT_EMAIL_TO", "not-an-address"),
+        ("ALERT_EMAIL_FROM", "a@example.com,b@example.com"),
+        ("ALERT_EMAIL_TO", "a@exam\u2028ple.com"),
+        ("ALERT_EMAIL_TO", "jos\u00e9@example.com"),
+        ("ALERT_EMAIL_TO", "a@b@example.com"),
+    ],
+)
 def test_config_rejects_bad_addresses(var, val):
     with pytest.raises(ConfigError, match=var):
         make_settings(**{var: val})
@@ -376,8 +399,14 @@ def test_startup_refuses_a_password_file_readable_by_group_or_other(tmp_path):
     f = tmp_path / "smtp_pw"
     f.write_text(PASSWORD)
     f.chmod(0o644)
-    s = make_settings(ALERT_SENDER="smtp", ALERT_EMAIL_TO=TO, SMTP_HOST="127.0.0.1", ALERT_EMAIL_FROM="l@example.com",
-                      SMTP_USER="u", SMTP_PASSWORD_FILE=str(f))
+    s = make_settings(
+        ALERT_SENDER="smtp",
+        ALERT_EMAIL_TO=TO,
+        SMTP_HOST="127.0.0.1",
+        ALERT_EMAIL_FROM="l@example.com",
+        SMTP_USER="u",
+        SMTP_PASSWORD_FILE=str(f),
+    )
     with pytest.raises(ConfigError) as exc:
         create_app(s)
     assert PASSWORD not in str(exc.value)
@@ -416,8 +445,10 @@ def lls(env, *argv):
 def test_cli_alerts_status_shows_records_masked(sockdir):
     env = {**BASE_ENV, "AUTH_MODE": "keys", "DATA_DIR": sockdir, "ALERT_EMAIL_TO": TO}
     store = Store.open(os.path.join(sockdir, "lls.db"))
-    store.conn.execute("INSERT INTO alerts (month, stage, crossed_at, estimate_usd, budget_usd, attempts, last_error)"
-                       " VALUES ('2026-11', 70, 1, 7, 10, 4, 'SMTPAuthenticationError')")
+    store.conn.execute(
+        "INSERT INTO alerts (month, stage, crossed_at, estimate_usd, budget_usd, attempts, last_error)"
+        " VALUES ('2026-11', 70, 1, 7, 10, 4, 'SMTPAuthenticationError')"
+    )
     store.close()
     code, out, _ = lls(env, "alerts", "status")
     assert code == 0 and "alerts: ok" in out and "a***@example.com" in out and TO not in out
@@ -433,8 +464,9 @@ def test_cli_alerts_test_goes_through_the_admin_socket_and_exits_1_on_failure(so
     path = os.path.join(sockdir, "admin.sock")
 
     async def go():
-        srv = await admin_socket.serve(path, admin_socket.commands(app.state.host, app.state.budget, app.state.alerts),
-                                       lambda a, d: None)
+        srv = await admin_socket.serve(
+            path, admin_socket.commands(app.state.host, app.state.budget, app.state.alerts), lambda a, d: None
+        )
         ok = await asyncio.to_thread(lls, env, "alerts", "test")
         sender.fail_next = 1
         bad = await asyncio.to_thread(lls, env, "alerts", "test")
@@ -532,9 +564,27 @@ def certs(tmp_path):
     if not shutil.which("openssl"):
         pytest.skip("openssl not available")
     crt, key = tmp_path / "c.pem", tmp_path / "k.pem"
-    r = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
-                        "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost", "-keyout", str(key), "-out", str(crt)],
-                       capture_output=True)
+    r = subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "2",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1,DNS:localhost",
+            "-keyout",
+            str(key),
+            "-out",
+            str(crt),
+        ],
+        capture_output=True,
+    )
     if r.returncode:
         pytest.skip("openssl cannot make a test certificate")
     server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -543,8 +593,11 @@ def certs(tmp_path):
 
 
 def msg():
-    return build_message(AlertConfig(to=(TO,), sender_addr="lls@example.com", deployment_id="test-1"),
-                         {"stage": 70, "month": "2026-11", "estimate_usd": 7.0, "budget_usd": 10.0}, [])
+    return build_message(
+        AlertConfig(to=(TO,), sender_addr="lls@example.com", deployment_id="test-1"),
+        {"stage": 70, "month": "2026-11", "estimate_usd": 7.0, "budget_usd": 10.0},
+        [],
+    )
 
 
 def test_smtp_starttls_with_a_verifying_context_logs_in_and_delivers(certs):

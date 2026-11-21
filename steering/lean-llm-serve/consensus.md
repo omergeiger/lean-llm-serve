@@ -1,30 +1,30 @@
 ## Last Updated
-2026-11-21T05:28:01Z
+2026-11-21T05:35:55Z
 
 ## Current Phase
 Harden
 
 ## What We Did This Cycle
-- Step 13 finished. Architect: fixed stale design.md items (usage_daily, meter, audit columns, cert renewal via cron) and the smoke path; build-plan section 9. Docs-writer: docs/api.md, operator-guide.md, onboarding.md (third-party GPU disclosure, "not stored by the service"), traceability.md (FR/NFR/SM to test table), project README.md.
-- QA-reviewer full MVP gate: `.venv/bin/python -m pytest -q` -> 498 passed in 4.33s; `.venv/bin/python -m ruff check .` -> All checks passed!; `bash tests/smoke.sh` -> smoke OK, no leftover processes; token scan clean; 11/11 items PASS; leanness 10/12. PASS and ADVANCE: Build -> Harden.
-- Security-engineer not run (docs only; wording check by QA passed, full review is a Harden task). Token-shape scan: clean, no redactions.
+- Harden cycle A (part 1). Architect: Harden plan added as build-plan.md section 10 (H1-H9 over three cycles). Backend-engineer: H1 `ruff format` run once (formatting only, AST-identical), ADR-0005 note; H2 FR-18 non-preemption test and tests/unit/test_repo_hygiene.py (FR-30, NFR-13).
+- QA-reviewer gate: `.venv/bin/python -m pytest -q` -> 505 passed in 4.63s; `ruff check .` -> All checks passed!; `ruff format --check .` -> 99 files already formatted; `bash tests/smoke.sh` -> smoke OK, no leftover processes; token scan clean; 11/11 PASS; leanness 10/10. ADVANCE.
+- Security-engineer (H3) not run: the 3-agent cap was reached (architect, backend, qa); moved to next cycle. Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Build is complete (steps 1-13); phase advanced to Harden.
-- P1 fairness is a cap of one running P1 request per key, oldest eligible first (not round-robin); tests assert that.
+- Harden proceeds in three cycles (A: H1-H3, B: H4-H6+H8, C: H7+H9 exit gate); H3 security review slipped into the next cycle.
+- ruff format adopted; the gate now checks `ruff format --check` too (AD-58).
 - NFR-3 and NFR-4 stay unmeasured until the human runs RUNBOOK step 8 on RunPod.
 
 ## Next Action
-Harden cycle 1: architect refreshes the Harden plan (load tests, threat-model.md, cost guardrails in deploy/, residual doc items); security-engineer writes docs/threat-model.md and reviews the S23/S25 and disclosure wording; qa-reviewer or backend-engineer adds tests/load/ queue load tests and covers the untested items in docs/traceability.md (FR-18 non-preemption, NFR-2, NFR-5, NFR-10 crash recovery, FR-30 weights scan, NFR-13 secret scan). Decide ruff format (run once or record lint-only).
+Cycle 30: security-engineer does H3 (threat-model.md, S23/S25 and third-party GPU disclosure wording, R17 decision); backend-engineer does H4 load tests (tests/load/, LLS_LOAD_SECONDS default 20 s) and H5 crash recovery test; qa-reviewer gates. Then H6 cost guardrails checklist, H8, H7, H9.
 
 ## Team State
-Steps 1-13 done; Build gate PASSED (cycle 28). Gateway image builds locally; engine image build unverified. No blockers, no disputes. Docker reachable.
+Harden A partly done (H1, H2 done; H3 pending). Gate passed cycle 29. Format changes are in the working tree until the loop commits. No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-13: done | Harden: not started
-Last quality gate: PASS (cycle 28, 498 passed, ruff clean, smoke OK, 11/11 items, leanness 10/12)
+Build status: steps 1-13: done | Harden: H1, H2 done; H3-H9 pending
+Last quality gate: PASS (cycle 29, 505 passed, ruff check and format clean, smoke OK, 11/11 items, leanness 10/10)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -79,6 +79,11 @@ Last quality gate: PASS (cycle 28, 498 passed, ruff clean, smoke OK, 11/11 items
 - AD-52 (c27): smoke script at tests/smoke.sh; replay fairness asserted as the per-key cap of one running P1 request.
 - AD-53 (c28): FR-33 `session_id` is validated and passed to the scheduler but not stored (SM-7 wins over the PRD wording); documented in api.md; PRD erratum is for the human (see Open Questions). Code: store/db.py, api.md.
 - AD-54 (c28): revoke refusal within 30 s (cache) is stricter than the PRD 60 s; kept.
+- AD-55 (c29, proposed): NFR-5 load test raises queue depths by configuration (defaults 20/10 stay). Implemented at H4.
+- AD-56 (c29, proposed): for NFR-10 a client connection error on a hard crash counts as the retriable error; a normal SIGTERM shutdown gives queued requests an explicit retriable error. H5.
+- AD-57 (c29, proposed): FR-4 verified with OpenAI-shaped requests via httpx only, no OpenAI client library.
+- AD-58 (c29): ruff format adopted and run once; gate checks it. Files: src/, tests/, ADR-0005 note.
+- AD-59 (c29, proposed): cost guardrails are a RUNBOOK checklist, not IaC. H6.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

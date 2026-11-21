@@ -54,3 +54,5 @@ Option A. B is one point leaner on image size, but A keeps the M2 path short wit
 
 ## Decision
 - **Chosen:** option A. Python 3.12 with starlette, uvicorn, httpx and jsonschema as the only runtime dependencies (GQ-5). Email alerts use the standard library only.
+
+- Implementation note (H1, AD-58): ruff is the dev-only linter and formatter (AD-12); the quality gate checks `ruff check .` and `ruff format --check .`.

@@ -52,9 +52,7 @@ def test_database_from_a_newer_program_is_refused(tmp_path):
 def test_tier_check_constraint():
     s = Store.open(":memory:")
     with pytest.raises(sqlite3.IntegrityError):
-        s.conn.execute(
-            "INSERT INTO keys (id, name, tier, key_hash, prefix, created_at) VALUES ('a', 'a', 'P9', 'h', 'p', 1)"
-        )
+        s.conn.execute("INSERT INTO keys (id, name, tier, key_hash, prefix, created_at) VALUES ('a', 'a', 'P9', 'h', 'p', 1)")
 
 
 def test_migration_2_adds_wakes_awake_daily_and_gpu_s():

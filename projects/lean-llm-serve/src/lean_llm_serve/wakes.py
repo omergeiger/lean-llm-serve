@@ -89,8 +89,7 @@ class WakeLedger:
             return
         col = "p0_s" if p0 else "p1_only_s"
         self.db.execute(
-            f"INSERT INTO awake_daily (day, {col}) VALUES (?, ?)"
-            f" ON CONFLICT (day) DO UPDATE SET {col} = {col} + excluded.{col}",
+            f"INSERT INTO awake_daily (day, {col}) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET {col} = {col} + excluded.{col}",
             (self._day(), seconds),
         )
 
@@ -115,9 +114,19 @@ class WakeLedger:
 
     # -- request metadata and report -----------------------------------------------------
 
-    def record_request(self, key_id: str, tier: str, status: str, *, error_code: str | None = None,
-                       stream: bool = False, prompt_tokens: int = 0, completion_tokens: int = 0,
-                       queue_wait_ms: int = 0, duration_ms: int = 0) -> int | None:
+    def record_request(
+        self,
+        key_id: str,
+        tier: str,
+        status: str,
+        *,
+        error_code: str | None = None,
+        stream: bool = False,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        queue_wait_ms: int = 0,
+        duration_ms: int = 0,
+    ) -> int | None:
         """One metadata row per request of any tier (FR-23). Never content. Returns the new row id, or None when
         the per-key daily row cap skipped it. Deletion belongs to the retention sweeper (AD-34)."""
         day = self._day()
@@ -132,13 +141,24 @@ class WakeLedger:
         cur = self.db.execute(
             "INSERT INTO requests (ts, key_id, tier, status, error_code, stream, prompt_tokens, completion_tokens,"
             " queue_wait_ms, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (int(self.clock.wall()), key_id, tier, status, error_code, int(stream), prompt_tokens, completion_tokens,
-             queue_wait_ms, duration_ms),
+            (
+                int(self.clock.wall()),
+                key_id,
+                tier,
+                status,
+                error_code,
+                int(stream),
+                prompt_tokens,
+                completion_tokens,
+                queue_wait_ms,
+                duration_ms,
+            ),
         )
         return int(cur.lastrowid or 0)
 
-    def record_content(self, request_id: int | None, key_id: str, tier: str, response_id: str, messages: str,
-                       completion: str) -> None:
+    def record_content(
+        self, request_id: int | None, key_id: str, tier: str, response_id: str, messages: str, completion: str
+    ) -> None:
         """P0 content of a successful request (FR-24). The tier check lives here so no caller can store P1
         content (SM-7). A write failure is logged without any body and never fails the request."""
         if request_id is None or tier != "P0" or self.retention["P0"][0] <= 0:

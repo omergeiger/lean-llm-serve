@@ -79,7 +79,9 @@ def test_request_wake_is_refused_at_the_cap_before_any_provider_call():
         host = MockHost(clock)
         engine = MockEngine(clock=clock)
         ctl = HostController(host, engine, clock, HostConfig("test-1"))
-        app = create_app(make_settings(BUDGET_MONTHLY_USD="10", COST_FIXED_MONTHLY_USD="10"), engine=engine, clock=clock, host=ctl)
+        app = create_app(
+            make_settings(BUDGET_MONTHLY_USD="10", COST_FIXED_MONTHLY_USD="10"), engine=engine, clock=clock, host=ctl
+        )
         async with client(app) as c:
             r = await c.post("/v1/chat/completions", json=BODY, headers=P0)
             assert r.json()["error"]["code"] == "budget_cap_reached" and host.calls == []
@@ -97,8 +99,10 @@ def test_lifespan_serves_the_admin_socket_audits_commands_closes_stale_wakes_and
             ctl = HostController(host, engine, clock, HostConfig("test-1"))
             app = create_app(make_settings(), engine=engine, clock=clock, host=ctl, admin_socket=path)
             db = app.state.store.conn
-            db.execute("INSERT INTO wakes (started_at, cause, tier, pod_id, rate_usd_h) VALUES (?, 'cli', 'P0', 'old', 0.3)",
-                       (NOV10 - 100,))  # left open by a process that died
+            db.execute(
+                "INSERT INTO wakes (started_at, cause, tier, pod_id, rate_usd_h) VALUES (?, 'cli', 'P0', 'old', 0.3)",
+                (NOV10 - 100,),
+            )  # left open by a process that died
             async with app.router.lifespan_context(app):
                 await asyncio.sleep(0.05)
                 assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
@@ -142,8 +146,11 @@ def test_a_request_queued_across_the_cap_gets_budget_cap_reached_and_never_reach
     async def go():
         clock = FakeClock(wall_start=NOV10)
         engine = Gated()
-        app = create_app(make_settings(ENGINE_SLOTS="2", P1_MAX_SLOTS="1", BUDGET_MONTHLY_USD="10", COST_FIXED_MONTHLY_USD="1"),
-                         engine=engine, clock=clock)
+        app = create_app(
+            make_settings(ENGINE_SLOTS="2", P1_MAX_SLOTS="1", BUDGET_MONTHLY_USD="10", COST_FIXED_MONTHLY_USD="1"),
+            engine=engine,
+            clock=clock,
+        )
         async with client(app) as c:
             first = [asyncio.ensure_future(c.post("/v1/chat/completions", json=BODY, headers=P0)) for _ in range(2)]
             await asyncio.sleep(0.05)

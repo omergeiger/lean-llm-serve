@@ -68,8 +68,13 @@ async def _on_unexpected(request: Request, exc: Exception) -> JSONResponse:
 def _log_host_event(name: str, fields: dict[str, Any]) -> None:
     """Allow-listed host events only: ids, tier and cause, never content or secrets."""
     if name == "wake_started":
-        log.info("wake_started wake_id=%s cause=%s key_id=%s tier=%s", fields.get("wake_id"), fields.get("cause"),
-                 fields.get("key_id"), fields.get("tier"))
+        log.info(
+            "wake_started wake_id=%s cause=%s key_id=%s tier=%s",
+            fields.get("wake_id"),
+            fields.get("cause"),
+            fields.get("key_id"),
+            fields.get("tier"),
+        )
 
 
 def database_path(settings: Settings) -> str:
@@ -112,8 +117,11 @@ def build_engine_and_host(settings: Settings, clock: Clock, ledger: WakeLedger |
         image=settings.engine_image,
         network_volume_id=settings.runpod_network_volume_id,
         gpu_types=settings.engine_gpu_types,
-        extra_env={"MODEL_SHA256": settings.model_sha256, "MODEL_HF_REPO": settings.model_hf_repo,
-                   "MODEL_FILE": settings.model_file},
+        extra_env={
+            "MODEL_SHA256": settings.model_sha256,
+            "MODEL_HF_REPO": settings.model_hf_repo,
+            "MODEL_FILE": settings.model_file,
+        },
     )
     cfg = HostConfig.from_settings(settings)
     return llama, HostController(runpod, llama, clock, cfg, on_event=_log_host_event, ledger=ledger)
@@ -144,12 +152,17 @@ def create_app(
     budget = Budget(store, clock, BudgetConfig.from_settings(settings))
     alerts: Alerts = build_alerts(settings, store, clock, alert_sender)  # S22: a lax password file fails startup
     budget.on_stage = alerts.on_stage
-    scheduler = Scheduler(SchedulerConfig.from_settings(settings), clock, gate=host,
-                          on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs))
+    scheduler = Scheduler(
+        SchedulerConfig.from_settings(settings),
+        clock,
+        gate=host,
+        on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs),
+    )
     if isinstance(host, HostController):
         host.running = lambda: scheduler.stats()["running"]
-        host.p0_active = lambda: (scheduler.stats()["queued_p0"] > 0
-                                  or scheduler.stats()["running"] > scheduler.stats()["running_p1"])
+        host.p0_active = lambda: (
+            scheduler.stats()["queued_p0"] > 0 or scheduler.stats()["running"] > scheduler.stats()["running_p1"]
+        )
         host.budget = budget
         budget.on_cap = host.cap_reached
         if host.ledger is None:  # injected controller (tests): same store, same limits
@@ -158,8 +171,9 @@ def create_app(
             engine.on_lost = host.host_lost
 
     def audit(action: str, detail: str) -> None:
-        store.conn.execute("INSERT INTO audit (ts, actor, action, detail) VALUES (?, 'cli', ?, ?)",
-                           (int(clock.wall()), action, detail))
+        store.conn.execute(
+            "INSERT INTO audit (ts, actor, action, detail) VALUES (?, 'cli', ?, ?)", (int(clock.wall()), action, detail)
+        )
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:

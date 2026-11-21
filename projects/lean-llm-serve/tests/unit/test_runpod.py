@@ -18,8 +18,15 @@ def make(handler, **kw):
         return handler(request)
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(wrapped))
-    host = RunPodHost("rp-key", image="img@sha256:abc", network_volume_id="vol1", gpu_types=("A5000", "3090"),
-                      extra_env={"MODEL_SHA256": "h"}, client=client, **kw)
+    host = RunPodHost(
+        "rp-key",
+        image="img@sha256:abc",
+        network_volume_id="vol1",
+        gpu_types=("A5000", "3090"),
+        extra_env={"MODEL_SHA256": "h"},
+        client=client,
+        **kw,
+    )
     return host, seen
 
 
@@ -65,15 +72,21 @@ def test_invalid_pod_id_never_reaches_the_network():
 
 def test_list_filters_by_prefix_and_skips_gone():
     pods = [POD, {**POD, "id": "zzz", "name": "other-pod"}, {**POD, "id": "ggg", "status": "TERMINATED"}]
-    host, seen = make(lambda r: httpx.Response(200, json={"pods": pods, "pagination": {"hasNextPage": False, "nextCursor": None}}))
+    host, seen = make(
+        lambda r: httpx.Response(200, json={"pods": pods, "pagination": {"hasNextPage": False, "nextCursor": None}})
+    )
     got = run(host.list_named("lls-d-"))
     assert [i.host_id for i in got] == ["abc123"] and seen[0].method == "GET"
 
 
 @pytest.mark.parametrize(
     "status,text,kind",
-    [(401, "", "unauthorized"), (500, "There are no available instances", "no_capacity"),
-     (400, "insufficient balance", "insufficient_balance"), (500, "boom", "error")],
+    [
+        (401, "", "unauthorized"),
+        (500, "There are no available instances", "no_capacity"),
+        (400, "insufficient balance", "insufficient_balance"),
+        (500, "boom", "error"),
+    ],
 )
 def test_error_classification(status, text, kind):
     host, _ = make(lambda r: httpx.Response(status, text=text))
@@ -125,9 +138,18 @@ def test_missing_or_odd_rate_is_reported_as_unknown(cost):
     assert run(host.status("abc123")).rate_usd_h is None
 
 
-@pytest.mark.parametrize("status,state", [("PROVISIONING", "starting"), ("STARTING", "starting"), ("ERROR", "starting"),
-                                         ("RUNNING", "running"), ("EXITED", "gone"), ("TERMINATED", "gone"),
-                                         ("SOMETHING_NEW", "starting")])
+@pytest.mark.parametrize(
+    "status,state",
+    [
+        ("PROVISIONING", "starting"),
+        ("STARTING", "starting"),
+        ("ERROR", "starting"),
+        ("RUNNING", "running"),
+        ("EXITED", "gone"),
+        ("TERMINATED", "gone"),
+        ("SOMETHING_NEW", "starting"),
+    ],
+)
 def test_status_mapping_never_calls_an_unknown_or_error_pod_gone(status, state):
     host, _ = make(lambda r: httpx.Response(200, json={**POD, "status": status}))
     assert run(host.status("abc123")).state == state
@@ -166,8 +188,10 @@ def test_create_stops_on_other_errors_and_reports_no_capacity_when_exhausted():
 
 
 def test_list_follows_pagination_and_rejects_unexpected_shapes():
-    pages = {None: {"pods": [POD], "pagination": {"hasNextPage": True, "nextCursor": "c2"}},
-             "c2": {"pods": [{**POD, "id": "def456"}], "pagination": {"hasNextPage": False, "nextCursor": None}}}
+    pages = {
+        None: {"pods": [POD], "pagination": {"hasNextPage": True, "nextCursor": "c2"}},
+        "c2": {"pods": [{**POD, "id": "def456"}], "pagination": {"hasNextPage": False, "nextCursor": None}},
+    }
     host, seen = make(lambda r: httpx.Response(200, json=pages[r.url.params.get("cursor")]))
     assert [i.host_id for i in run(host.list_named("lls-d-"))] == ["abc123", "def456"] and len(seen) == 2
     host, _ = make(lambda r: httpx.Response(200, json=[POD]))  # v1 bare list is not accepted

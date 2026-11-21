@@ -39,8 +39,9 @@ def test_stream_ends_with_usage_delta():
     assert "".join(d.text for d in deltas) == run(MockEngine().chat(req(), None)).text
 
 
-@pytest.mark.parametrize("kind,code", [("timeout", "generation_timeout"), ("error", "internal_error"),
-                                       ("disconnect", "model_warming")])
+@pytest.mark.parametrize(
+    "kind,code", [("timeout", "generation_timeout"), ("error", "internal_error"), ("disconnect", "model_warming")]
+)
 def test_failure_injection(kind, code):
     e = MockEngine(fail=kind, fail_after_tokens=2)
     with pytest.raises(ApiError) as ei:

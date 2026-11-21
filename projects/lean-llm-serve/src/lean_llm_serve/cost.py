@@ -51,8 +51,14 @@ class BudgetConfig:
 
     @classmethod
     def from_settings(cls, s: Any) -> BudgetConfig:
-        return cls(s.budget_monthly_usd, s.cost_fixed_monthly_usd, s.budget_warn_pct, s.budget_p1_cutoff_pct,
-                   s.budget_cap_pct, s.engine_max_usd_h)
+        return cls(
+            s.budget_monthly_usd,
+            s.cost_fixed_monthly_usd,
+            s.budget_warn_pct,
+            s.budget_p1_cutoff_pct,
+            s.budget_cap_pct,
+            s.engine_max_usd_h,
+        )
 
 
 @dataclass(frozen=True)
@@ -126,8 +132,18 @@ class Budget:
         for pct in (cfg.warn_pct, cfg.cutoff_pct, cfg.cap_pct):
             if est >= budget * pct / 100:  # budget 0 makes every stage true: fail closed
                 stage = pct
-        return Snapshot(month, est, budget, est / budget * 100 if budget > 0 else math.inf, stage,
-                        stage >= cfg.cap_pct, stage >= cfg.cutoff_pct, int(secs), int(wakes), int(failed))
+        return Snapshot(
+            month,
+            est,
+            budget,
+            est / budget * 100 if budget > 0 else math.inf,
+            stage,
+            stage >= cfg.cap_pct,
+            stage >= cfg.cutoff_pct,
+            int(secs),
+            int(wakes),
+            int(failed),
+        )
 
     # -- the stage function --------------------------------------------------------------
 
@@ -166,7 +182,8 @@ class Budget:
                 self.db.execute(
                     "INSERT OR IGNORE INTO alerts (month, stage, crossed_at, estimate_usd, budget_usd, covered_by)"
                     " VALUES (?, ?, ?, ?, ?, ?)",
-                    (snap.month, p, now, snap.estimate_usd, snap.budget_usd, snap.stage if p < snap.stage else None))
+                    (snap.month, p, now, snap.estimate_usd, snap.budget_usd, snap.stage if p < snap.stage else None),
+                )
             self.db.execute("COMMIT")
         except BaseException:
             self.db.execute("ROLLBACK")
@@ -184,11 +201,17 @@ class Budget:
         """The error a new generation request of `tier` gets right now, or None (design 7.1)."""
         snap = self.evaluate()
         if snap.capped:
-            return ApiError("budget_cap_reached", "the monthly GPU budget is used up; resets on the 1st (UTC)",
-                            retry_after_s=self.retry_after_s())
+            return ApiError(
+                "budget_cap_reached",
+                "the monthly GPU budget is used up; resets on the 1st (UTC)",
+                retry_after_s=self.retry_after_s(),
+            )
         if tier == "P1" and snap.p1_blocked:
-            return ApiError("budget_cap_reached", "the monthly GPU budget has reached the invited-user cutoff; "
-                            "resets on the 1st (UTC)", retry_after_s=self.retry_after_s())
+            return ApiError(
+                "budget_cap_reached",
+                "the monthly GPU budget has reached the invited-user cutoff; resets on the 1st (UTC)",
+                retry_after_s=self.retry_after_s(),
+            )
         return None
 
     def set_budget(self, usd: float, actor: str = "cli") -> tuple[float, float]:
@@ -197,10 +220,15 @@ class Budget:
             raise ValueError(f"budget must be a number above 0 and at most {BUDGET_MAX_USD:g}")
         month = month_bounds(self.clock.wall())[0]
         old = self.budget_usd(month)
-        self.db.execute("INSERT INTO meter (month, budget_usd) VALUES (?, ?)"
-                        " ON CONFLICT (month) DO UPDATE SET budget_usd = excluded.budget_usd", (month, float(usd)))
-        self.db.execute("INSERT INTO audit (ts, actor, action, detail) VALUES (?, ?, 'budget_set', ?)",
-                        (int(self.clock.wall()), actor, f"month={month} old={old:g} new={float(usd):g}"))
+        self.db.execute(
+            "INSERT INTO meter (month, budget_usd) VALUES (?, ?)"
+            " ON CONFLICT (month) DO UPDATE SET budget_usd = excluded.budget_usd",
+            (month, float(usd)),
+        )
+        self.db.execute(
+            "INSERT INTO audit (ts, actor, action, detail) VALUES (?, ?, 'budget_set', ?)",
+            (int(self.clock.wall()), actor, f"month={month} old={old:g} new={float(usd):g}"),
+        )
         return old, float(usd)
 
 
@@ -211,4 +239,3 @@ async def budget_loop(budget: Budget, host: Any, clock: Clock, every: float = BU
         if host.state != "asleep":
             with contextlib.suppress(Exception):
                 budget.evaluate()
-

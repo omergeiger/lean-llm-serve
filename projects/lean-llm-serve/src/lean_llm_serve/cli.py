@@ -54,7 +54,8 @@ def _parser() -> argparse.ArgumentParser:
     u.add_argument("--day", help="YYYY-MM-DD (default: today, UTC)")
     u.add_argument("--json", action="store_true", help="print JSON")
     content = sub.add_parser("content", help="read or purge stored P0 request content").add_subparsers(
-        dest="action", required=True)
+        dest="action", required=True
+    )
     g = content.add_parser("get", help="print one request's content by id, or a time range as JSON lines")
     g.add_argument("id", nargs="?", help="request id (decimal) or chatcmpl- id")
     g.add_argument("--since", help="ISO UTC date or datetime")
@@ -68,9 +69,13 @@ def _parser() -> argparse.ArgumentParser:
     bs = bud.add_parser("set", help="set this month's budget in USD (audited); next month starts from BUDGET_MONTHLY_USD")
     bs.add_argument("usd", type=float)
     eng = sub.add_parser("engine", help="power the GPU engine host via the running service").add_subparsers(
-        dest="action", required=True)
-    for name, text in (("wake", "start the engine host (refused at the budget cap)"),
-                       ("sleep", "drain and terminate the engine host"), ("status", "engine state and budget stage")):
+        dest="action", required=True
+    )
+    for name, text in (
+        ("wake", "start the engine host (refused at the budget cap)"),
+        ("sleep", "drain and terminate the engine host"),
+        ("status", "engine state and budget stage"),
+    ):
         eng.add_parser(name, help=text)
     al = sub.add_parser("alerts", help="budget email alerts").add_subparsers(dest="action", required=True)
     al.add_parser("test", help="send a test email through the running service")
@@ -117,8 +122,9 @@ def _content_row(r: object) -> dict:
 
 
 def _audit(store: Store, clock: RealClock, action: str, detail: str) -> None:
-    store.conn.execute("INSERT INTO audit (ts, actor, action, detail) VALUES (?, 'cli', ?, ?)",
-                       (int(clock.wall()), action, detail))
+    store.conn.execute(
+        "INSERT INTO audit (ts, actor, action, detail) VALUES (?, 'cli', ?, ?)", (int(clock.wall()), action, detail)
+    )
 
 
 def _content(args: argparse.Namespace, store: Store, out: TextIO, err: TextIO) -> int:
@@ -213,8 +219,10 @@ def _budget(args: argparse.Namespace, settings: object, store: Store, out: TextI
             out.write("\n")
         else:
             state = "CAPPED" if snap.capped else "P1 cutoff" if snap.p1_blocked else "warn" if snap.stage else "ok"
-            print(f"{snap.month} (UTC): ${snap.estimate_usd:.2f} of ${snap.budget_usd:.2f} ({snap.pct:.1f}%), "
-                  f"stage {state}", file=out)
+            print(
+                f"{snap.month} (UTC): ${snap.estimate_usd:.2f} of ${snap.budget_usd:.2f} ({snap.pct:.1f}%), stage {state}",
+                file=out,
+            )
             print(f"awake {snap.awake_s / 3600:.2f} h over {snap.wakes} wakes ({snap.wake_failures} failed)", file=out)
         return 0
     try:

@@ -32,11 +32,11 @@ def sweep(conn: sqlite3.Connection, retention: Mapping[str, tuple[int, int]], no
         counts["requests"] = n
         content_days = retention["P0"][0]  # 0 = keep nothing, whatever the row's age
         counts["content"] = conn.execute(
-            "DELETE FROM content WHERE ts < ? OR ? = 0", (now - content_days * 86400, content_days)).rowcount
+            "DELETE FROM content WHERE ts < ? OR ? = 0", (now - content_days * 86400, content_days)
+        ).rowcount
         counts["usage_daily"] = conn.execute("DELETE FROM usage_daily WHERE day < ?", (fixed_day,)).rowcount
         counts["awake_daily"] = conn.execute("DELETE FROM awake_daily WHERE day < ?", (fixed_day,)).rowcount
-        counts["wakes"] = conn.execute(
-            "DELETE FROM wakes WHERE started_at < ? AND ended_at IS NOT NULL", (fixed_ts,)).rowcount
+        counts["wakes"] = conn.execute("DELETE FROM wakes WHERE started_at < ? AND ended_at IS NOT NULL", (fixed_ts,)).rowcount
         counts["audit"] = conn.execute("DELETE FROM audit WHERE ts < ?", (fixed_ts,)).rowcount
         conn.execute("COMMIT")
     except BaseException:

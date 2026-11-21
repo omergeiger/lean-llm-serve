@@ -52,8 +52,9 @@ def _load_chain(ctx: ssl.SSLContext, cert_file: str, key_file: str) -> None:
     try:
         ctx.load_cert_chain(cert_file, key_file)
     except (ssl.SSLError, OSError):
-        raise TLSError("TLS_CERT_FILE/TLS_KEY_FILE: cannot load the certificate and key "
-                       "(missing, unparsable or not a matching pair)") from None
+        raise TLSError(
+            "TLS_CERT_FILE/TLS_KEY_FILE: cannot load the certificate and key (missing, unparsable or not a matching pair)"
+        ) from None
 
 
 def _stamp(*paths: str) -> tuple[tuple[int, int, int], ...]:
@@ -152,10 +153,30 @@ def generate_selfsigned(directory: str, hostname: str = "") -> tuple[str, str]:
     old_umask = os.umask(0o077)
     try:
         subprocess.run(
-            [exe, "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-             "-keyout", key, "-out", cert, "-days", "30", "-subj", "/CN=lean-llm-serve-dev",
-             "-addext", "subjectAltName=" + san],
-            check=True, capture_output=True, timeout=30, stdin=subprocess.DEVNULL,
+            [
+                exe,
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-keyout",
+                key,
+                "-out",
+                cert,
+                "-days",
+                "30",
+                "-subj",
+                "/CN=lean-llm-serve-dev",
+                "-addext",
+                "subjectAltName=" + san,
+            ],
+            check=True,
+            capture_output=True,
+            timeout=30,
+            stdin=subprocess.DEVNULL,
         )
     except (subprocess.SubprocessError, OSError):
         raise TLSError("TLS_MODE=selfsigned: openssl could not generate a certificate") from None
@@ -171,8 +192,10 @@ def build_reloader(settings) -> CertReloader | None:
     if mode == "off":
         return None
     if mode == "selfsigned":
-        log.warning("TLS_MODE=selfsigned: dev/fallback only; the certificate is new at every start, lasts 30 days "
-                    "and is not renewed, and clients must trust it explicitly (never disable verification)")
+        log.warning(
+            "TLS_MODE=selfsigned: dev/fallback only; the certificate is new at every start, lasts 30 days "
+            "and is not renewed, and clients must trust it explicitly (never disable verification)"
+        )
         cert, key = generate_selfsigned(os.path.join(os.path.expanduser(settings.data_dir), "tls"), settings.tls_hostname)
     else:  # ip-acme, hostname-acme: files written by the renewal job
         if not settings.tls_cert_file or not settings.tls_key_file:

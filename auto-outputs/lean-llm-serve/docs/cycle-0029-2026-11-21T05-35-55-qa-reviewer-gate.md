@@ -1,0 +1,2 @@
+# QA-reviewer turn - gate (cycle 29)
+pytest -q -> 505 passed in 4.63s; ruff check -> All checks passed!; ruff format --check -> 99 files already formatted; bash tests/smoke.sh -> smoke OK, no leftover processes; token scan clean; 11/11 PASS; leanness 10/10. Format-only verified by AST comparison of 38 files (docstring text not covered). ADVANCE. Format changes are uncommitted in the working tree; loop commit records them.

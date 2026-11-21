@@ -19,5 +19,10 @@ async def admin_usage(request: Request) -> JSONResponse:
             parse_day(day)
         except ValueError:
             raise ApiError("invalid_request", "day must be YYYY-MM-DD", param="day") from None
-    return JSONResponse({**st.ledger.report(day, st.settings.p1_awake_allowance_min_per_day * 60),
-                         "budget": st.budget.snapshot().as_dict(), "alerts": st.alerts.status()})
+    return JSONResponse(
+        {
+            **st.ledger.report(day, st.settings.p1_awake_allowance_min_per_day * 60),
+            "budget": st.budget.snapshot().as_dict(),
+            "alerts": st.alerts.status(),
+        }
+    )

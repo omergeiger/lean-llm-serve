@@ -13,7 +13,12 @@ from lean_llm_serve.clock import FakeClock
 
 from .common import URL, RecEngine, assert_idle, build, client_for
 
-KEYS = {"owner": ("P0", {}), "learner1": ("P1", {}), "learner2": ("P1", {"req_per_min": 4}), "learner3": ("P1", {"tokens_per_day": 60})}
+KEYS = {
+    "owner": ("P0", {}),
+    "learner1": ("P1", {}),
+    "learner2": ("P1", {"req_per_min": 4}),
+    "learner3": ("P1", {"tokens_per_day": 60}),
+}
 
 
 def setup(**env):
@@ -48,7 +53,9 @@ def test_session_of_several_calls_with_growing_history_and_streamed_reply():
             sess = Session(c, s["learner1"], "lesson_1")
             for turn in ("teach me the past perfect", "give me a quiz", "I had went home", "explain my mistake"):
                 assert (await sess.say(turn, max_tokens=64)).status_code == 200
-            streamed = await sess.say("one more example, please", stream=True, stream_options={"include_usage": True}, max_tokens=64)
+            streamed = await sess.say(
+                "one more example, please", stream=True, stream_options={"include_usage": True}, max_tokens=64
+            )
             assert streamed.status_code == 200 and streamed.text.rstrip().endswith("data: [DONE]")
             assert '"usage"' in streamed.text  # final usage chunk
         assert sess.calls == 5

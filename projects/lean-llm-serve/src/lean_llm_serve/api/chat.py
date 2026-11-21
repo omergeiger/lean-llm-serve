@@ -104,17 +104,32 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
     ident = deps.identity(request)
     recorded = False
 
-    def rec(status: str, *, error_code: str | None = None, stream: bool = False, prompt: int = 0,
-            completion: int = 0, wait_ms: int = 0) -> int | None:
+    def rec(
+        status: str,
+        *,
+        error_code: str | None = None,
+        stream: bool = False,
+        prompt: int = 0,
+        completion: int = 0,
+        wait_ms: int = 0,
+    ) -> int | None:
         """FR-23: one metadata row per authenticated request, once. A write failure never fails the request."""
         nonlocal recorded
         if recorded:
             return None
         recorded = True
         try:
-            return st.ledger.record_request(ident.key_id, ident.tier, status, error_code=error_code, stream=stream,
-                                     prompt_tokens=prompt, completion_tokens=completion, queue_wait_ms=wait_ms,
-                                     duration_ms=int((clock.now() - started) * 1000))
+            return st.ledger.record_request(
+                ident.key_id,
+                ident.tier,
+                status,
+                error_code=error_code,
+                stream=stream,
+                prompt_tokens=prompt,
+                completion_tokens=completion,
+                queue_wait_ms=wait_ms,
+                duration_ms=int((clock.now() - started) * 1000),
+            )
         except Exception:
             log.warning("request_record_failed")
             return None
@@ -167,8 +182,7 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
         res.settle(comp.usage.total_tokens)
         if parsed.request.json_schema is not None:
             validate_output(comp.text, parsed.request.json_schema)  # FR-3: never a success with invalid JSON
-        rid = rec("ok", prompt=comp.usage.prompt_tokens, completion=comp.usage.completion_tokens,
-                  wait_ms=lease.queue_wait_ms)
+        rid = rec("ok", prompt=comp.usage.prompt_tokens, completion=comp.usage.completion_tokens, wait_ms=lease.queue_wait_ms)
         st.ledger.record_content(rid, ident.key_id, ident.tier, cid, messages_json(), comp.text)
         return JSONResponse(
             {
@@ -249,8 +263,13 @@ async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | Streami
         state.done = True
         res.settle(state.final.total_tokens if state.final else prompt_tokens + state.streamed)
         u = state.final
-        rid = rec("ok" if u else "client_gone", stream=True, prompt=u.prompt_tokens if u else prompt_tokens,
-            completion=u.completion_tokens if u else state.streamed, wait_ms=lease.queue_wait_ms)
+        rid = rec(
+            "ok" if u else "client_gone",
+            stream=True,
+            prompt=u.prompt_tokens if u else prompt_tokens,
+            completion=u.completion_tokens if u else state.streamed,
+            wait_ms=lease.queue_wait_ms,
+        )
         if u and keep_text:
             st.ledger.record_content(rid, ident.key_id, ident.tier, cid, messages_json(), "".join(state.text))
         lease.release()

@@ -14,7 +14,7 @@ def sse_events(text: str) -> list:
     out = []
     for block in text.split("\n\n"):
         if block.startswith("data: "):
-            payload = block[len("data: "):]
+            payload = block[len("data: ") :]
             out.append("[DONE]" if payload == "[DONE]" else json.loads(payload))
     return out
 
@@ -69,7 +69,11 @@ def test_error_shape_has_all_fields(client):
         ({"tools": [{"type": "function"}]}, "unsupported_feature", "tools"),
         ({"tool_choice": "auto"}, "unsupported_feature", "tool_choice"),
         ({"messages": [{"role": "tool", "content": "x", "tool_call_id": "1"}]}, "unsupported_feature", "messages[0]"),
-        ({"messages": [{"role": "assistant", "content": "x", "tool_calls": [{"id": "1"}]}]}, "unsupported_feature", "messages[0]"),
+        (
+            {"messages": [{"role": "assistant", "content": "x", "tool_calls": [{"id": "1"}]}]},
+            "unsupported_feature",
+            "messages[0]",
+        ),
         ({"response_format": {"type": "json_object"}}, "unsupported_feature", "response_format"),
         ({"n": 2}, "invalid_request", "n"),
         ({"model": "gpt-4"}, "invalid_request", "model"),
@@ -108,15 +112,17 @@ def test_unknown_route_uses_error_shape(client):
 
 
 def test_max_tokens_default_is_tier_cap_and_openai_fields_tolerated(client):
-    r = client.post("/v1/chat/completions", headers=p1(), json={**BODY, "max_completion_tokens": 2, "user": "u-1",
-                                                                  "frequency_penalty": 0.1, "metadata": {"a": 1}})
+    r = client.post(
+        "/v1/chat/completions",
+        headers=p1(),
+        json={**BODY, "max_completion_tokens": 2, "user": "u-1", "frequency_penalty": 0.1, "metadata": {"a": 1}},
+    )
     assert r.status_code == 200 and r.json()["choices"][0]["finish_reason"] == "length"
     assert r.json()["usage"]["completion_tokens"] == 2
 
 
 def test_stream_sse_shape_and_usage_chunk(client):
-    r = client.post("/v1/chat/completions", headers=P0,
-                    json={**BODY, "stream": True, "stream_options": {"include_usage": True}})
+    r = client.post("/v1/chat/completions", headers=P0, json={**BODY, "stream": True, "stream_options": {"include_usage": True}})
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
     assert r.headers["x-lls-tier"] == "P0" and "x-lls-queue-wait-ms" in r.headers
     ev = sse_events(r.text)

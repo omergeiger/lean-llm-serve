@@ -140,9 +140,10 @@ class KeyStore:
 
     def _row(self, ref: str) -> Any:
         # name wins over id, so a key named like another key's id cannot redirect a revoke
-        row = self.db.execute("SELECT * FROM keys WHERE name = ?", (ref,)).fetchone() or self.db.execute(
-            "SELECT * FROM keys WHERE id = ?", (ref,)
-        ).fetchone()
+        row = (
+            self.db.execute("SELECT * FROM keys WHERE name = ?", (ref,)).fetchone()
+            or self.db.execute("SELECT * FROM keys WHERE id = ?", (ref,)).fetchone()
+        )
         if row is None:
             raise KeyManagementError(f"no key named {ref!r}")
         return row

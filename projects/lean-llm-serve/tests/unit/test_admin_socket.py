@@ -77,8 +77,11 @@ def test_commands_are_answered_one_json_line_and_each_is_audited_with_its_outcom
         assert refused["ok"] is False and refused["error"] == "budget_cap_reached" and refused["retry_after_s"] == 60
         crashed = await asyncio.to_thread(call, r.path, "engine_sleep")
         assert crashed == {"ok": False, "error": "internal_error"}  # no exception text on the wire
-        assert r.audit_rows == [("engine_status", "ok"), ("engine_wake", "error=budget_cap_reached"),
-                                ("engine_sleep", "error=RuntimeError")]
+        assert r.audit_rows == [
+            ("engine_status", "ok"),
+            ("engine_wake", "error=budget_cap_reached"),
+            ("engine_sleep", "error=RuntimeError"),
+        ]
         srv.close()
 
     run(go())
@@ -96,8 +99,13 @@ def test_unknown_commands_arguments_and_malformed_lines_run_nothing_and_are_not_
     async def go():
         r = Rig(os.path.join(sockdir, "a.sock"))
         srv = await r.start()
-        for data in (b'{"cmd":"rm_rf"}\n', b'{"cmd":"engine_status","arg":"x"}\n', b'["engine_status"]\n', b"nope\n",
-                     b'{"cmd":"engine_status"' + b" " * 2000 + b"}\n"):
+        for data in (
+            b'{"cmd":"rm_rf"}\n',
+            b'{"cmd":"engine_status","arg":"x"}\n',
+            b'["engine_status"]\n',
+            b"nope\n",
+            b'{"cmd":"engine_status"' + b" " * 2000 + b"}\n",
+        ):
             reply = json.loads(await asyncio.to_thread(raw, r.path, data))
             assert reply["ok"] is False and reply["error"] in ("unknown_command", "bad_request"), data[:30]
         assert r.calls == [] and r.audit_rows == []

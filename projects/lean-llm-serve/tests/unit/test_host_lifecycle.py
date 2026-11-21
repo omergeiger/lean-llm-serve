@@ -108,8 +108,7 @@ def test_no_retries_when_nobody_waits():
 
 def test_ambiguous_create_adopts_the_pod_that_landed():
     async def go():
-        clock, host, engine, ctl = build(
-            host_kw={"create_failures": [HostError("error")], "create_lands_despite_error": True})
+        clock, host, engine, ctl = build(host_kw={"create_failures": [HostError("error")], "create_lands_despite_error": True})
         w = asyncio.ensure_future(ctl.admit("P0", 300))
         await clock.advance(30)
         assert w.exception() is None and ctl.state == READY

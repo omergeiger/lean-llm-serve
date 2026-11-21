@@ -205,8 +205,12 @@ def test_p1_request_queued_on_a_per_key_cap_does_not_touch_until_granted():
 def test_gpu_seconds_per_key_wake_time_and_generation_time():
     async def go():
         clock, store, ledger, host, ctl = build(host_kw={"ready_after_s": 20})
-        s = Scheduler(SchedulerConfig(slots=2, p1_max_slots=1), clock, gate=ctl,
-                      on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs))
+        s = Scheduler(
+            SchedulerConfig(slots=2, p1_max_slots=1),
+            clock,
+            gate=ctl,
+            on_done=lambda ident, secs: ledger.add_gpu_s(ident.key_id, secs),
+        )
         with pytest.raises(ApiError):
             await ctl.admit("P1", 0, "k1")
         await clock.advance(30)  # ready after about 20-25 s (poll step)

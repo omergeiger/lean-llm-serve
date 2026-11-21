@@ -280,8 +280,10 @@ def _cross_check(v: dict[str, Any], errors: list[str], warnings: list[str]) -> N
     if v["ENGINE_HOST"] == "static" and v["ENGINE_API_KEY_FILE"] and v["ENGINE_URL"].startswith("http://"):
         host = urlsplit(v["ENGINE_URL"]).hostname or ""
         if host not in LOOPBACK_HOSTS:
-            warnings.append("ENGINE_URL is plain http to a non-loopback host: the engine key travels unencrypted "
-                            "(acceptable only on a private network)")
+            warnings.append(
+                "ENGINE_URL is plain http to a non-loopback host: the engine key travels unencrypted "
+                "(acceptable only on a private network)"
+            )
     if len(v["ALERT_EMAIL_FROM"]) > 1:
         errors.append("ALERT_EMAIL_FROM: must be one address")
     if v["ALERT_EMAIL_TO"] and not (v["SMTP_HOST"] and v["ALERT_EMAIL_FROM"]):

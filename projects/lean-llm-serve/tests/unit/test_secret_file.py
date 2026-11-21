@@ -43,8 +43,13 @@ def test_runpod_refuses_a_tag_image_and_a_bad_model_hash_at_startup(tmp_path):
     key.write_text("x\n")
     os.chmod(key, 0o400)
     base = dict(
-        ENGINE_HOST="runpod", LLS_TEST_MODE="1", RUNPOD_API_KEY_FILE=str(key), RUNPOD_NETWORK_VOLUME_ID="vol1",
-        MODEL_HF_REPO="owner/name", MODEL_FILE="m.gguf", MODEL_SHA256="a" * 64,
+        ENGINE_HOST="runpod",
+        LLS_TEST_MODE="1",
+        RUNPOD_API_KEY_FILE=str(key),
+        RUNPOD_NETWORK_VOLUME_ID="vol1",
+        MODEL_HF_REPO="owner/name",
+        MODEL_FILE="m.gguf",
+        MODEL_SHA256="a" * 64,
     )
     with pytest.raises(ConfigError) as e:
         create_app(make_settings(**base, ENGINE_IMAGE="ghcr.io/x/lls-engine:latest"))

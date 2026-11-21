@@ -238,3 +238,55 @@ def test_cancel_racing_with_grant_does_not_leak_a_slot():
         assert (await s.submit(None, p1("b"))).queue_wait_ms == 0
 
     run(go())
+
+
+def test_fr18_p0_burst_never_interrupts_running_requests():
+    """FR-18: 3 P1 running plus a P0 in the reserved slot; a P0 burst waits, nothing running is cancelled."""
+    script = ["a", "b", "c", "d"]
+
+    async def go():
+        s, clock = sched(slots=4, p1_max_slots=3)
+        started, outputs, tasks, gates = [], {}, {}, {}
+
+        async def worker(tag, ident):
+            lease = await s.submit(None, ident)
+            started.append(tag)
+            out = outputs.setdefault(tag, [])
+            out.extend(script[:2])
+            await gates[tag].wait()  # mid-generation: this is where a preemptive scheduler would cut in
+            out.extend(script[2:])
+            lease.release()
+            return tag
+
+        def launch(tag, ident):
+            gates[tag] = asyncio.Event()
+            tasks[tag] = asyncio.ensure_future(worker(tag, ident))
+
+        for i in range(3):
+            launch(f"p1-{i}", p1(f"g{i}"))
+        launch("p0-run", p0("admin"))
+        await settle(clock)
+        running = ["p1-0", "p1-1", "p1-2", "p0-run"]
+        assert started == running and s.stats()["running"] == 4
+
+        for i in range(3):  # the burst
+            launch(f"p0-q{i}", p0(f"q{i}"))
+        await settle(clock)
+        assert started == running and s.stats()["queued_p0"] == 3
+        assert not any(tasks[t].done() for t in running)
+
+        for n, tag in enumerate(running[:3]):  # slots free one at a time; one queued P0 starts per freed slot
+            gates[tag].set()
+            await settle(clock)
+            assert tasks[tag].done() and not tasks[tag].cancelled()
+            assert started[4:] == [f"p0-q{i}" for i in range(n + 1)]
+            assert not any(tasks[t].done() for t in running[n + 1 :])  # the others are untouched
+        for tag in list(gates):
+            gates[tag].set()
+        await settle(clock)
+        results = await asyncio.gather(*tasks.values())
+        assert sorted(results) == sorted(tasks)
+        assert all(out == script for out in outputs.values()) and len(outputs) == 7
+        assert s.stats() == {"running": 0, "running_p1": 0, "queued_p0": 0, "queued_p1": 0}
+
+    run(go())

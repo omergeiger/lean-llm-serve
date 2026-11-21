@@ -27,10 +27,14 @@ def test_requests_table_records_metadata_for_all_tiers_and_never_content():
     assert c.post("/v1/chat/completions", json={"messages": []}, headers=guest).status_code == 400
     rows = app.state.store.conn.execute("SELECT * FROM requests ORDER BY id").fetchall()
     assert [(r["tier"], r["status"], r["stream"], r["error_code"]) for r in rows] == [
-        ("P0", "ok", 0, None), ("P1", "ok", 1, None), ("P1", "error", 0, "invalid_request")]
+        ("P0", "ok", 0, None),
+        ("P1", "ok", 1, None),
+        ("P1", "error", 0, "invalid_request"),
+    ]
     assert rows[0]["prompt_tokens"] > 0 and rows[0]["completion_tokens"] > 0
     dump = json.dumps([list(r) for r in rows]) + json.dumps(
-        [list(r) for r in app.state.store.conn.execute("SELECT * FROM usage_daily")])
+        [list(r) for r in app.state.store.conn.execute("SELECT * FROM usage_daily")]
+    )
     assert SECRET_TEXT not in dump
     cols = {r[1] for r in app.state.store.conn.execute("PRAGMA table_info(requests)")}
     assert not cols & {"content", "prompt", "session_id", "user"}
@@ -71,6 +75,7 @@ def test_lls_usage_cli(tmp_path):
     lls("keys", "create", "alice", "--tier", "P1")
     from lean_llm_serve.clock import RealClock
     from lean_llm_serve.wakes import WakeLedger
+
     store = Store.open(tmp_path / "lls.db")
     kid = store.conn.execute("SELECT id FROM keys").fetchone()[0]
     led = WakeLedger(store, RealClock())
@@ -86,6 +91,7 @@ def test_lls_usage_cli(tmp_path):
 
 def test_day_parameter_is_strict_and_recording_is_bounded():
     from lean_llm_serve import wakes
+
     app, c, admin, guest, clock = make()
     for bad in ("2026-1-5", "20260105", "2026-13-01", "%D9%A2026", "2026-01-05%20", "", "x" * 5000):
         assert c.get(f"/admin/usage?day={bad}", headers=admin).status_code == 400, bad

@@ -201,9 +201,19 @@ SDK_HEADERS = {
 
 def test_sdk_shaped_json_request_and_response_parse():
     c, _, g, _ = app_with()
-    body = {"model": MODEL, "messages": [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}],
-            "temperature": 0.2, "top_p": 1, "max_completion_tokens": 64, "n": 1, "stream": False, "user": "app-1",
-            "presence_penalty": 0, "frequency_penalty": 0, "logit_bias": None}
+    body = {
+        "model": MODEL,
+        "messages": [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}],
+        "temperature": 0.2,
+        "top_p": 1,
+        "max_completion_tokens": 64,
+        "n": 1,
+        "stream": False,
+        "user": "app-1",
+        "presence_penalty": 0,
+        "frequency_penalty": 0,
+        "logit_bias": None,
+    }
     r = c.post(URL, json=body, headers={**SDK_HEADERS, **g})
     d = r.json()
     assert r.status_code == 200 and d["object"] == "chat.completion" and d["model"] == MODEL

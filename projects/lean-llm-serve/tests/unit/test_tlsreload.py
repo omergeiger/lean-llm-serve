@@ -18,10 +18,28 @@ pytestmark = pytest.mark.skipif(shutil.which("openssl") is None, reason="openssl
 def _make(dirpath, name, cn):
     cert, key = str(dirpath / f"{name}.crt"), str(dirpath / f"{name}.key")
     subprocess.run(
-        ["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-         "-keyout", key, "-out", cert, "-days", "2", "-subj", f"/CN={cn}",
-         "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
-        check=True, capture_output=True,
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:prime256v1",
+            "-nodes",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+            "-days",
+            "2",
+            "-subj",
+            f"/CN={cn}",
+            "-addext",
+            "subjectAltName=DNS:localhost,IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
     )
     os.chmod(key, 0o600)
     return cert, key
@@ -162,8 +180,9 @@ def test_selfsigned_hostname_is_validated_not_injected(tmp_path):
     cert, key = generate_selfsigned(str(tmp_path / "tls"), "2001:db8::1")
     CertReloader(cert, key)
     cert, key = generate_selfsigned(str(tmp_path / "tls"), "gw-1.example.test")
-    out = subprocess.run(["openssl", "x509", "-in", cert, "-noout", "-ext", "subjectAltName"],
-                         capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        ["openssl", "x509", "-in", cert, "-noout", "-ext", "subjectAltName"], capture_output=True, text=True, check=True
+    ).stdout
     assert "gw-1.example.test" in out and "10.0.0.1" not in out
 
 

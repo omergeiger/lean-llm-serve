@@ -111,15 +111,13 @@ def test_client_may_shorten_total_time_and_deadline_is_enforced():
         engine = MockEngine(clock=clock, tokens_per_s=1.0)  # one token per fake second
         app = create_app(make_settings(REQUEST_TIMEOUT_S="120"), engine=engine, clock=clock)
         async with client_for(app) as c:
-            short = asyncio.create_task(
-                c.post("/v1/chat/completions", json=BODY, headers={**P0, "x-lls-timeout-s": "2"}))
+            short = asyncio.create_task(c.post("/v1/chat/completions", json=BODY, headers={**P0, "x-lls-timeout-s": "2"}))
             await asyncio.sleep(0.05)
             await clock.advance(10)
             r = await short
             assert r.status_code == 504 and r.json()["error"]["code"] == "generation_timeout"
             # A longer client value cannot exceed the server's 120 s: 5-30 tokens finish in under 120 fake s.
-            long_ = asyncio.create_task(
-                c.post("/v1/chat/completions", json=BODY, headers={**P0, "x-lls-timeout-s": "99999"}))
+            long_ = asyncio.create_task(c.post("/v1/chat/completions", json=BODY, headers={**P0, "x-lls-timeout-s": "99999"}))
             for _ in range(40):
                 await asyncio.sleep(0.01)
                 await clock.advance(1)
@@ -149,11 +147,22 @@ def raw_post(app, token, payload):
 
     # spec_version 2.3 is what uvicorn reports; Starlette then watches for disconnect itself.
     scope = {
-        "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1",
-        "method": "POST", "scheme": "http", "path": "/v1/chat/completions", "raw_path": b"/v1/chat/completions",
-        "query_string": b"", "root_path": "", "server": ("t", 80), "client": ("c", 1),
-        "headers": [(b"authorization", f"Bearer {token}".encode()), (b"content-type", b"application/json"),
-                    (b"content-length", str(len(body)).encode())],
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/v1/chat/completions",
+        "raw_path": b"/v1/chat/completions",
+        "query_string": b"",
+        "root_path": "",
+        "server": ("t", 80),
+        "client": ("c", 1),
+        "headers": [
+            (b"authorization", f"Bearer {token}".encode()),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(body)).encode()),
+        ],
     }
     return asyncio.create_task(app(scope, receive, send)), hang_up, sent
 
@@ -209,6 +218,7 @@ def test_client_disconnect_while_queued_removes_it_and_next_request_runs(stream)
 
 def test_many_queued_requests_all_complete_nfr5_smoke():
     """NFR-5 smoke: 4 in flight plus 20 queued (P0 depth limit) all finish; the full 100-queued load test is qa's."""
+
     async def go():
         engine = GateEngine()
         app = create_app(make_settings(), engine=engine)

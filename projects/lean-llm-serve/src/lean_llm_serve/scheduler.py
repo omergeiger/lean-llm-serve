@@ -90,8 +90,9 @@ class _Waiter:
 
 
 class Scheduler:
-    def __init__(self, config: SchedulerConfig, clock: Clock, gate: Any = None,
-                 on_done: Callable[[Identity, float], None] | None = None) -> None:
+    def __init__(
+        self, config: SchedulerConfig, clock: Clock, gate: Any = None, on_done: Callable[[Identity, float], None] | None = None
+    ) -> None:
         self.config = config
         self.clock = clock
         self.gate = gate
@@ -195,9 +196,7 @@ class Scheduler:
             return
         retry = self._retry_after(w.identity.tier)
         queue.remove(w)
-        w.future.set_exception(
-            ApiError("queue_wait_timeout", f"waited more than {max_wait:g}s for a slot", retry_after_s=retry)
-        )
+        w.future.set_exception(ApiError("queue_wait_timeout", f"waited more than {max_wait:g}s for a slot", retry_after_s=retry))
 
     def _retry_after(self, tier: str) -> int:
         """clamp(ceil((queued_p0 + queued_p1_ahead + 1) * avg_gen_s / slots), 5, 600).

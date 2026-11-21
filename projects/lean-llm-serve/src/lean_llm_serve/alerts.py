@@ -119,8 +119,17 @@ class SmtpSender:
     password is never sent in clear. `deadline_s` bounds the whole attempt, not just each socket operation.
     """
 
-    def __init__(self, host: str, port: int, security: str, user: str, password: str, timeout_s: float,
-                 deadline_s: float | None = None, ssl_context: ssl.SSLContext | None = None) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        security: str,
+        user: str,
+        password: str,
+        timeout_s: float,
+        deadline_s: float | None = None,
+        ssl_context: ssl.SSLContext | None = None,
+    ) -> None:
         self.host, self.port, self.security, self.user = host, port, security, user
         self._password = password
         self.timeout_s = timeout_s
@@ -190,16 +199,20 @@ def build_message(cfg: AlertConfig, row: Any, covered: list[int]) -> EmailMessag
         return _usd(budget * p / 100)
 
     if stage >= cfg.cap_pct:
-        now = ("All new generation is refused (budget_cap_reached) for every tier. GPU pod termination in progress "
-               "or confirmed (check `lls engine status`). The gateway stays up.")
+        now = (
+            "All new generation is refused (budget_cap_reached) for every tier. GPU pod termination in progress "
+            "or confirmed (check `lls engine status`). The gateway stays up."
+        )
         nxt = f"The budget resets on the 1st of next month (UTC). This is the last stage of the month ({dollars(cfg.cap_pct)})."
     elif stage >= cfg.cutoff_pct:
         now = "Invited (P1) users are now refused with budget_cap_reached. Admin (P0) requests continue."
         nxt = f"At {cfg.cap_pct}% ({dollars(cfg.cap_pct)}) all generation is refused and the GPU pod is terminated."
     else:
         now = "Nothing is blocked yet."
-        nxt = (f"At {cfg.cutoff_pct}% ({dollars(cfg.cutoff_pct)}) invited (P1) users are refused; "
-               f"at {cfg.cap_pct}% ({dollars(cfg.cap_pct)}) all generation is refused.")
+        nxt = (
+            f"At {cfg.cutoff_pct}% ({dollars(cfg.cutoff_pct)}) invited (P1) users are refused; "
+            f"at {cfg.cap_pct}% ({dollars(cfg.cap_pct)}) all generation is refused."
+        )
     lines = [
         f"Budget stage {stage}% reached for {month} (UTC), deployment {cfg.deployment_id}.",
         "",
@@ -263,7 +276,8 @@ class Alerts:
         month = month_bounds(self.clock.wall())[0]
         for r in self.db.execute(
             "SELECT stage FROM alerts WHERE month = ? AND sent_at IS NULL AND covered_by IS NULL AND attempts < ?",
-                (month, self.cfg.max_attempts)).fetchall():
+            (month, self.cfg.max_attempts),
+        ).fetchall():
             stage = r["stage"]
             task = self._tasks.get(stage)
             if task is None or task.done():
@@ -288,8 +302,9 @@ class Alerts:
                 row = self.db.execute("SELECT * FROM alerts WHERE month = ? AND stage = ?", (month, stage)).fetchone()
                 if row is None or row["sent_at"] is not None or row["attempts"] >= self.cfg.max_attempts:
                     return
-                covered = [r[0] for r in self.db.execute(
-                    "SELECT stage FROM alerts WHERE month = ? AND covered_by = ?", (month, stage))]
+                covered = [
+                    r[0] for r in self.db.execute("SELECT stage FROM alerts WHERE month = ? AND covered_by = ?", (month, stage))
+                ]
                 err = ""
                 try:
                     await self._send(build_message(self.cfg, row, covered))
@@ -299,12 +314,15 @@ class Alerts:
                     err = type(exc).__name__
                 attempts = row["attempts"] + 1
                 if not err:
-                    self.db.execute("UPDATE alerts SET sent_at = ?, attempts = ?, last_error = '' "
-                                    "WHERE month = ? AND stage = ?", (int(self.clock.wall()), attempts, month, stage))
+                    self.db.execute(
+                        "UPDATE alerts SET sent_at = ?, attempts = ?, last_error = '' WHERE month = ? AND stage = ?",
+                        (int(self.clock.wall()), attempts, month, stage),
+                    )
                     log.info("alert_sent stage=%s to=%s", stage, ",".join(mask_address(a) for a in self.cfg.to))
                     return
-                self.db.execute("UPDATE alerts SET attempts = ?, last_error = ? WHERE month = ? AND stage = ?",
-                                (attempts, err, month, stage))
+                self.db.execute(
+                    "UPDATE alerts SET attempts = ?, last_error = ? WHERE month = ? AND stage = ?", (attempts, err, month, stage)
+                )
                 log.warning("alert_send_failed stage=%s attempt=%s error=%s", stage, attempts, err)
                 if attempts >= self.cfg.max_attempts:
                     log.error("alert_gave_up stage=%s error=%s", stage, err)
@@ -345,11 +363,25 @@ def alerts_status(db: Any, cfg: AlertConfig, wall: float, limit: int = 12) -> di
             state = "gave_up"
         else:
             state = "pending"
-        rows.append({"month": r["month"], "stage": r["stage"], "state": state, "attempts": r["attempts"],
-                     "last_error": r["last_error"], "crossed_at": r["crossed_at"], "sent_at": r["sent_at"],
-                     "covered_by": r["covered_by"]})
-    return {"state": cfg.state, "sender": cfg.kind, "to": [mask_address(a) for a in cfg.to],
-            "month": month_bounds(wall)[0], "alerts": rows}
+        rows.append(
+            {
+                "month": r["month"],
+                "stage": r["stage"],
+                "state": state,
+                "attempts": r["attempts"],
+                "last_error": r["last_error"],
+                "crossed_at": r["crossed_at"],
+                "sent_at": r["sent_at"],
+                "covered_by": r["covered_by"],
+            }
+        )
+    return {
+        "state": cfg.state,
+        "sender": cfg.kind,
+        "to": [mask_address(a) for a in cfg.to],
+        "month": month_bounds(wall)[0],
+        "alerts": rows,
+    }
 
 
 # -- wiring -------------------------------------------------------------------------------------------------
@@ -361,10 +393,14 @@ def alert_config(settings: Settings, *, password_set: bool | None = None) -> Ale
         to=settings.alert_email_to,
         sender_addr=(settings.alert_email_from[0] if settings.alert_email_from else ""),
         deployment_id=settings.deployment_id,
-        warn_pct=settings.budget_warn_pct, cutoff_pct=settings.budget_p1_cutoff_pct, cap_pct=settings.budget_cap_pct,
+        warn_pct=settings.budget_warn_pct,
+        cutoff_pct=settings.budget_p1_cutoff_pct,
+        cap_pct=settings.budget_cap_pct,
         retry_delays_s=tuple(delays),
         attempt_deadline_s=float(3 * settings.smtp_timeout_s),
-        kind=settings.alert_sender, smtp_host=settings.smtp_host, smtp_user=settings.smtp_user,
+        kind=settings.alert_sender,
+        smtp_host=settings.smtp_host,
+        smtp_user=settings.smtp_user,
         smtp_password_set=bool(settings.smtp_password_file) if password_set is None else password_set,
     )
 
@@ -378,7 +414,16 @@ def build_alerts(settings: Settings, store: Store, clock: Clock, sender: Sender 
     if cfg.sender_addr == "" and cfg.kind == "mock":
         cfg = replace(cfg, sender_addr="lls@localhost")
     if sender is None:
-        sender = MockSender() if settings.alert_sender == "mock" else SmtpSender(
-            settings.smtp_host, settings.smtp_port, settings.smtp_security, settings.smtp_user, password,
-            float(settings.smtp_timeout_s))
+        sender = (
+            MockSender()
+            if settings.alert_sender == "mock"
+            else SmtpSender(
+                settings.smtp_host,
+                settings.smtp_port,
+                settings.smtp_security,
+                settings.smtp_user,
+                password,
+                float(settings.smtp_timeout_s),
+            )
+        )
     return Alerts(store, clock, cfg, sender)

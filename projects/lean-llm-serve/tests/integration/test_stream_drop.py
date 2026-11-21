@@ -15,12 +15,22 @@ BODY = {"model": MODEL, "messages": [{"role": "user", "content": "hello there"}]
 async def _drive(app, secret: str, send_raises: bool) -> None:
     raw = json.dumps(BODY).encode()
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST", "scheme": "http",
-        "path": URL, "raw_path": URL.encode(), "query_string": b"", "root_path": "", "server": ("test", 80),
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": URL,
+        "raw_path": URL.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "server": ("test", 80),
         "client": ("c", 1),
         "headers": [
-            (b"host", b"test"), (b"authorization", f"Bearer {secret}".encode()),
-            (b"content-type", b"application/json"), (b"content-length", str(len(raw)).encode()),
+            (b"host", b"test"),
+            (b"authorization", f"Bearer {secret}".encode()),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(raw)).encode()),
         ],
     }
     sent_body = False

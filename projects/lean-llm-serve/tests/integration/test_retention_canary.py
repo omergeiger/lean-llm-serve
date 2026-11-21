@@ -40,8 +40,10 @@ def test_p1_canary_is_never_stored_or_logged(tmp_path, caplog):
     app, _ = make(tmp_path)
     _, p1 = app.state.keys.create("guest", "P1")
     c = SyncClient(app)
-    bodies = [c.post(URL, json=body(P1_CANARY), headers=bearer(p1)).text,
-              c.post(URL, json=body(P1_CANARY, stream=True), headers=bearer(p1)).text]
+    bodies = [
+        c.post(URL, json=body(P1_CANARY), headers=bearer(p1)).text,
+        c.post(URL, json=body(P1_CANARY, stream=True), headers=bearer(p1)).text,
+    ]
     # structured-output failure on the same app: the failing engine output is the canary too
     app.state.engine = MockEngine(reply=P1_CANARY)
     r = c.post(URL, json=body(P1_CANARY, response_format=RF), headers=bearer(p1))

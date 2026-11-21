@@ -26,8 +26,7 @@ def count(store: Store, table: str) -> int:
 
 
 def req(store: Store, ts: int, tier: str = "P0") -> int:
-    return store.conn.execute(
-        "INSERT INTO requests (ts, key_id, tier, status) VALUES (?, 'k', ?, 'ok')", (ts, tier)).lastrowid
+    return store.conn.execute("INSERT INTO requests (ts, key_id, tier, status) VALUES (?, 'k', ?, 'ok')", (ts, tier)).lastrowid
 
 
 def test_requests_pruned_per_tier_at_metadata_days():

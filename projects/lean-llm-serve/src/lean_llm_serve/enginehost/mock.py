@@ -42,8 +42,11 @@ class MockHost:
             return HostInstance(host_id, pod["name"] if pod else "", "gone")
         running = self.clock.now() - pod["created"] >= self.ready_after_s
         return HostInstance(
-            host_id, pod["name"], "running" if running else "starting",
-            url=self.url if running else None, rate_usd_h=self.rate_usd_h,
+            host_id,
+            pod["name"],
+            "running" if running else "starting",
+            url=self.url if running else None,
+            rate_usd_h=self.rate_usd_h,
         )
 
     @property

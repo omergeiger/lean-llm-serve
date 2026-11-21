@@ -68,8 +68,9 @@ class RunPodHost:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def _call(self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None,
-                    ok_missing: bool = False) -> Any:
+    async def _call(
+        self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None, ok_missing: bool = False
+    ) -> Any:
         try:
             resp = await self._client.request(
                 method, API_BASE + path, json=json, params=params, headers=self._headers, timeout=30.0
@@ -120,8 +121,13 @@ class RunPodHost:
         else:  # PROVISIONING, STARTING, ERROR and anything unknown: still billable, never "gone"
             state = "starting"
         name = obj.get("name") if isinstance(obj.get("name"), str) else ""
-        return HostInstance(obj["id"], name, state, url=proxy_url(obj["id"]) if state == "running" else None,
-                            rate_usd_h=float(rate) if ok else None)
+        return HostInstance(
+            obj["id"],
+            name,
+            state,
+            url=proxy_url(obj["id"]) if state == "running" else None,
+            rate_usd_h=float(rate) if ok else None,
+        )
 
     async def create(self, name: str, engine_key: str) -> HostInstance:
         last: HostError | None = None

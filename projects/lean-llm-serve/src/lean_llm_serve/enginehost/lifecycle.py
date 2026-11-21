@@ -163,14 +163,17 @@ class HostController:
         if self.ledger is None:
             return
         if self._allowance_used_up():
-            raise ApiError("rate_limit_exceeded",
-                           "the daily P1 GPU time allowance (p1_awake) is used up; resets at 00:00 UTC",
-                           retry_after_s=self.ledger.retry_after_s())
-        if (self._state == ASLEEP and key_id is not None
-                and self.ledger.wakes_today(key_id) >= self.cfg.p1_wakes_per_key_per_day):
-            raise ApiError("rate_limit_exceeded",
-                           "the daily limit of GPU wake-ups for this key (p1_wakes) is used up; resets at 00:00 UTC",
-                           retry_after_s=self.ledger.retry_after_s())
+            raise ApiError(
+                "rate_limit_exceeded",
+                "the daily P1 GPU time allowance (p1_awake) is used up; resets at 00:00 UTC",
+                retry_after_s=self.ledger.retry_after_s(),
+            )
+        if self._state == ASLEEP and key_id is not None and self.ledger.wakes_today(key_id) >= self.cfg.p1_wakes_per_key_per_day:
+            raise ApiError(
+                "rate_limit_exceeded",
+                "the daily limit of GPU wake-ups for this key (p1_wakes) is used up; resets at 00:00 UTC",
+                retry_after_s=self.ledger.retry_after_s(),
+            )
 
     # -- token counting (never wakes) --------------------------------------------------
 
@@ -210,8 +213,7 @@ class HostController:
                         raise self._failure[1]  # the wake we waited for failed
                     left = self._cooldown_until - self.clock.now()
                     if self._failure and left > 0:  # a failed wake is not retried by traffic inside its retry-after
-                        raise ApiError(self._failure[1].code, self._failure[1].message,
-                                       retry_after_s=math.ceil(left))
+                        raise ApiError(self._failure[1].code, self._failure[1].message, retry_after_s=math.ceil(left))
                     episode = self._start_wake("request", key_id, tier)
                 elif self._state == WAKING:
                     episode = self._episode
@@ -243,8 +245,7 @@ class HostController:
             left = self._avg_wake_s - (self.clock.now() - self._wake_started)
         else:
             left = self._avg_wake_s
-        return ApiError("model_warming", "the model is starting; retry shortly",
-                        retry_after_s=max(5, min(600, math.ceil(left))))
+        return ApiError("model_warming", "the model is starting; retry shortly", retry_after_s=max(5, min(600, math.ceil(left))))
 
     async def _wait_change(self, timeout: float) -> None:
         if self._changed is None or self._changed.done():
@@ -342,8 +343,9 @@ class HostController:
             return
         except Exception as exc:  # defensive: never leave the state stuck in `waking`
             log.error("wake_error type=%s", type(exc).__name__)
-            await self._fail_wake(episode, ApiError("model_warming", "engine start failed",
-                                                    retry_after_s=WAKE_FAILED_RETRY_S), name, inst)
+            await self._fail_wake(
+                episode, ApiError("model_warming", "engine start failed", retry_after_s=WAKE_FAILED_RETRY_S), name, inst
+            )
             return
         now = self.clock.now()
         self._avg_wake_s = 0.5 * self._avg_wake_s + 0.5 * (now - self._wake_started)
@@ -363,8 +365,9 @@ class HostController:
                 return await self.host.create(name, key)
             except HostError as exc:
                 if exc.kind == "insufficient_balance":
-                    raise ApiError("budget_cap_reached", "the GPU provider balance is exhausted",
-                                   retry_after_s=BALANCE_RETRY_S) from None
+                    raise ApiError(
+                        "budget_cap_reached", "the GPU provider balance is exhausted", retry_after_s=BALANCE_RETRY_S
+                    ) from None
                 if exc.kind == "unauthorized":
                     log.error("host_auth_failed")
                     raise ApiError("internal_error", "engine host unavailable") from None
@@ -388,15 +391,17 @@ class HostController:
     def _check_rate(self, inst: HostInstance) -> None:
         # Fail closed: a host that reports no rate cannot be shown to be within the cap (S18, R18).
         if inst.rate_usd_h is None or inst.rate_usd_h > self.cfg.max_usd_h:
-            raise ApiError("model_warming", "engine host rate unknown or above the configured maximum",
-                           retry_after_s=WAKE_FAILED_RETRY_S)
+            raise ApiError(
+                "model_warming", "engine host rate unknown or above the configured maximum", retry_after_s=WAKE_FAILED_RETRY_S
+            )
 
     async def _await_ready(self, inst: HostInstance, key: str) -> HostInstance:
         bound = False
         while True:
             if self._cap_abort:
-                raise ApiError("budget_cap_reached", "the monthly GPU budget is used up",
-                               retry_after_s=self.budget.retry_after_s())
+                raise ApiError(
+                    "budget_cap_reached", "the monthly GPU budget is used up", retry_after_s=self.budget.retry_after_s()
+                )
             if self.clock.now() - self._wake_started >= self.cfg.wake_timeout_s:
                 raise ApiError("model_warming", "engine start timed out", retry_after_s=WAKE_FAILED_RETRY_S)
             try:
@@ -512,8 +517,9 @@ class HostController:
         except HostError:
             log.warning("reconcile_failed")
             return 0
-        orphans = [i for i in found if self._name_re.fullmatch(i.name) and i.host_id != self._host_id
-                   and i.name not in self._own_names]
+        orphans = [
+            i for i in found if self._name_re.fullmatch(i.name) and i.host_id != self._host_id and i.name not in self._own_names
+        ]
         for inst in orphans:
             await self._terminate_confirmed(inst.host_id)
         return len(orphans)
