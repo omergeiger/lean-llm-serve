@@ -15,6 +15,15 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 <!-- One-off instructions, numbered O1, O2, ...; supersede consensus Next Action. Remove when satisfied. -->
 
+O5. Start M1.5 (see "### M1.5 definition (2026-11-21)" in Answers). Set Current Phase to `Define` and clear the `done` Loop Signal. Product-manager first: write PRD v5 as PRD v4 plus the M1.5 scope, per `loop-plugin:prd-format` (version bump, changelog, review log). Then the architect reviews v5 once for feasibility against ADR-0001 to ADR-0007 (AP1, round 1 of 2). Then the product-manager accepts or rejects each comment with a one-line reason, marks v5 `Awaiting approval`, and raises Gate 1 with short product Open Questions (options plus recommendation). End with `## Loop Signal: block - awaiting PRD approval`. The security-engineer reviews at the start of Design. Do not start M2. Do not change M1 code, deploy files or the runbook in this cycle.
+
+O6. Unattended run (from 2026-11-21 until I remove this). I may be away; keep the team moving:
+  - Within the approved PRD and the accepted ADRs (for M1.5: PRD v5 once approved, and the M1.5 definition in Answers), decide yourselves: choose the option most consistent with the ADRs, design.md and the PRD, record it in consensus.md under `## Assumed Decisions - pending human review` (decision, reason, cycle, where it is implemented), and keep going. Number new entries from AD-66. I review that list when I return.
+  - Gate 1 and Gate 2 still end the cycle with their block signals. Otherwise use `## Loop Signal: block` only as a last resort: for a true gate matter (a PRD scope change, or superseding an accepted ADR) or a D10 action not pre-approved, and only when no other planned work can proceed. Otherwise add the Open Question and continue with unaffected work.
+  - Disputes: record them per AP4 as escalated Open Questions, take the owner's position provisionally for unaffected work, and continue.
+  - If Docker is unavailable, continue with work that does not need it and note it.
+  - Phase advances after Gate 2 (Build, Harden, Release-ready) follow the PROMPT rules and need no approval from me. Nothing is deployed to any cloud (D1). End with `## Loop Signal: done` when M1.5 is release-ready; never start M2.
+
 ## Answers
 
 <!-- Responses to Open Questions from consensus.md. Gate approvals must name the exact version, e.g. "PRD v2 approved". -->
@@ -134,3 +143,12 @@ Still not allowed without me: brew, global installs, system services or daemons,
 
 - **FR-33 (session_id):** keep PRD erratum E-1 for M1 (session_id accepted and validated, not stored). Add session_id storage to the M2 PRD revision, where it serves per-session cost roll-up (ADR-0004 M2 impact).
 - **Assumed decisions AD-1 to AD-65:** accepted for now as recorded in consensus.md. I may review them later; any change will come as a new answer.
+
+### M1.5 definition (2026-11-21)
+
+- **M1.5 is approved scope:** a lean, ChatGPT-like web chat UI that talks to the lean-llm-serve gateway through its existing OpenAI-compatible chat-completions API (streaming included). It comes after M1 and before M2. D9's M1 and M2 rules otherwise stand: M2 agentic features (memory, tool calls, MCP, multi-agent, session_id storage) stay out of scope, and M1.5 must not block M2.
+- **No memory in M1.5 (decided):** nothing is stored on the server for the UI, and nothing is kept across page reloads. The current conversation lives only in the open page, which sends the prior turns with each request. Conversation history and memory are deferred to M2, with the M2 memory feature and session_id storage. The PM may raise browser-only history as an option at Gate 1, but must not assume it.
+- **Users and access:** the same two tiers and keys as M1 (P0 admin, P1 invited). No signup, no new tier, no change to quotas, wake limits, the budget cap or the per-tier retention, unless raised as an Open Question.
+- **PRD:** M1.5 goes into PRD v5 (v4 plus the M1.5 scope). Remove "A chat web UI or end-user front end" from section 5 Non-Goals, add M1.5 to section 11 Roadmap, and keep every M1 requirement unchanged. New requirements get new IDs.
+- **Path:** Gate 1 (PRD v5), then Design with new ADRs only for what M1.5 adds (for example how the UI is served and the front-end stack). ADR-0001 to ADR-0007 stay accepted unless an ADR needs a short amendment, which goes to Gate 2. Then Build, Harden and Release-ready for the M1.5 scope, with the same quality gate, leanness rubric and D1-D10. Release-ready for M1.5 ends with `## Loop Signal: done`; M2 still needs its own Cycle Override.
+- **Lean (D3):** prefer no new runtime dependency and no new service or host. A front-end build toolchain or framework needs a one-line reason in an ADR.
