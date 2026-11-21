@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -79,6 +80,10 @@ def admin_socket_path(settings: Settings) -> str:
     return os.path.join(os.path.expanduser(settings.data_dir), "admin.sock")
 
 
+_IMAGE_DIGEST_RE = re.compile(r"[a-z0-9][a-z0-9./_:-]*@sha256:[0-9a-f]{64}")
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
 def build_engine_and_host(settings: Settings, clock: Clock, ledger: WakeLedger | None = None) -> tuple[Engine, Any]:
     """Engine adapter plus the host that powers it, from ENGINE_HOST (mock | static | runpod)."""
     if settings.engine_host == "mock":
@@ -92,11 +97,15 @@ def build_engine_and_host(settings: Settings, clock: Clock, ledger: WakeLedger |
         key = read_secret_file(settings.engine_api_key_file, "ENGINE_API_KEY_FILE") if settings.engine_api_key_file else ""
         llama = LlamaCppEngine(base_url=settings.engine_url, api_key=key, clock=clock)
         return llama, StaticHost(llama)
-    missing = [
-        v for v in ("RUNPOD_API_KEY_FILE", "RUNPOD_NETWORK_VOLUME_ID", "ENGINE_IMAGE") if not getattr(settings, v.lower())
-    ]
-    if missing:
-        raise ConfigError([f"{v}: required when ENGINE_HOST=runpod" for v in missing])
+    required = ("RUNPOD_API_KEY_FILE", "RUNPOD_NETWORK_VOLUME_ID", "ENGINE_IMAGE", "MODEL_HF_REPO", "MODEL_FILE", "MODEL_SHA256")
+    errors = [f"{v}: required when ENGINE_HOST=runpod" for v in required if not getattr(settings, v.lower())]
+    # Fail at startup, not after a billed wake: the pod start script refuses the same malformed values (T20, S20).
+    if settings.engine_image and not _IMAGE_DIGEST_RE.fullmatch(settings.engine_image):
+        errors.append("ENGINE_IMAGE: must be pinned by digest (repo@sha256:<64 hex>), never a tag")
+    if settings.model_sha256 and not _SHA256_RE.fullmatch(settings.model_sha256):
+        errors.append("MODEL_SHA256: must be 64 lowercase hex characters")
+    if errors:
+        raise ConfigError(errors)
     llama = LlamaCppEngine(clock=clock)  # unbound until a wake succeeds
     runpod = RunPodHost(
         read_secret_file(settings.runpod_api_key_file, "RUNPOD_API_KEY_FILE"),

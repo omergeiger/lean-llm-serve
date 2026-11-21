@@ -1,0 +1,236 @@
+# lean-llm-serve runbook (human-run)
+
+Deploy, update and tear down the service. Written for a person at a keyboard; nothing here has been run against a real account, and no agent ever runs it. Follow the steps in order the first time.
+
+Design in one paragraph: an always-on gateway (this repo's image) on an Oracle Always Free Ampere A1 VM serves the API, keys, queue, spend meter and the TLS certificate. A RunPod Secure Cloud RTX A5000 pod runs llama.cpp with Qwen3-30B-A3B-Instruct-2507 Q4_K_M. The gateway creates the pod when work arrives and terminates it after 15 idle minutes (or 8 hours awake). Weights live on a RunPod network volume. Details: `docs/design.md`; decisions: `docs/adr/`.
+
+Files used:
+
+| Path | Purpose |
+|---|---|
+| `deploy/Dockerfile`, `deploy/hashes.sh` | gateway image (python base pinned by digest, hashed requirements) |
+| `deploy/compose.yaml` | local mock-engine run only (test mode). Never use it for a real deploy |
+| `deploy/targets/oci-a1-gateway/` | production gateway: `compose.yaml`, `.env.example`, `renew.sh`, `deploy-hook.sh` |
+| `deploy/targets/runpod-engine/` | engine image: `Dockerfile`, `entrypoint.sh` (hash check, flags) |
+
+## 0. Cost notes
+
+| Item | Idle month | Typical month (45 GPU-awake hours) |
+|---|---|---|
+| Oracle A1 gateway (Always Free) | $0 | $0 |
+| RunPod network volume, 25 GB at $0.07/GB-month | $1.75 | $1.75 |
+| RunPod A5000 Secure Cloud, $0.27/h (checked 2026-11-20) | $0 | about $12 |
+| **Total** | **about $1.75** | **about $14** |
+
+Hard cap: you top up RunPod prepaid credit to exactly $20 on the 1st, auto-pay off. When it reaches $0 RunPod stops pods; the gateway meter (`BUDGET_MONTHLY_USD=20`) is the second layer and emails at 70, 85 and 100 percent. Nothing else in this runbook costs money. If a step asks for a paid item (domain, static IP, load balancer, paid support), stop and ask.
+
+## 1. What you need on your Mac
+
+- Docker (running), `git`, an SSH key pair (`ssh-keygen -t ed25519`), `openssl`, `curl`.
+- A GitHub account for the engine image (public GHCR package), or a Docker Hub account. The image holds no secrets and no weights.
+- A mailbox for budget alerts, ideally a dedicated one, with an app password and SMTP submission (port 587, STARTTLS).
+
+## 2. Oracle Always Free account and the gateway VM
+
+1. Sign up at oracle.com/cloud/free. A credit card is needed for identity verification; Oracle says it is not charged unless you upgrade. A temporary hold may appear and clears in a few days. Pick the home region carefully: it is permanent, and free A1 capacity differs by region. If VM creation says "Out of host capacity", retry later or choose a less busy region before you create anything else.
+2. Keep the account Free Tier only. In Billing, create a budget of $1 with an alert to your email (a safety net; Always Free resources should never bill).
+3. Networking: create a VCN with the wizard ("VCN with internet connectivity"). In the public subnet's security list, allow ingress TCP 443 and TCP 80 from 0.0.0.0/0, and TCP 22 from your own IP only (change it if your IP changes). Egress stays default (allows SMTP 587 and the RunPod API).
+4. Compute: create an instance, image Ubuntu 24.04 (aarch64), shape VM.Standard.A1.Flex with **1 OCPU and 2 GB** (inside the 2 OCPU / 12 GB Always Free allowance), the public subnet, "assign a public IPv4 address", your SSH public key. Keep the default 50 GB boot volume. Note the **public IP** and the **private IP** (instance details).
+5. Do not reserve a public IP or add other paid items. The ephemeral public IP stays across stop and start. If it ever changes, the next renewal issues for the new IP and clients update their base URL.
+6. Idle reclaim: Oracle may reclaim Always Free VMs that look idle for 7 days. After the first week, open the instance metrics (CPU, network, memory). If reclaim is a risk, upgrade to Pay As You Go (Always Free resources stay unbilled) with the $1 budget alert, or move the gateway (one deploy-target folder).
+
+## 3. Prepare the VM
+
+SSH in (`ssh ubuntu@<public-ip>`), then:
+
+```
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
+sudo usermod -aG docker ubuntu     # log out and in again
+```
+
+Host firewall: the Oracle Ubuntu image ships restrictive iptables rules. Docker's published ports are forwarded and normally work, but if `curl` to 443 or 80 from outside fails with the security list open, add `sudo iptables -I INPUT -p tcp --dport 443 -j ACCEPT` and the same for 80, then persist with `sudo netfilter-persistent save`. Keep 22, 80 and 443 as the only inbound ports. Nothing else listens on the host.
+
+### Host disk encryption
+
+OCI encrypts boot and block volumes at rest by default with Oracle-managed keys. In the console, open the boot volume and confirm "Encryption: Oracle-managed". This is the control for the SQLite store and the key hashes at rest (threat-model R31); it protects against a lost disk, not against Oracle or a compromised VM. Do not add LUKS: it blocks unattended reboots, and a customer-managed key (Vault) is a paid item. The gateway volume has no automatic snapshots or backups (T13): never enable backup policies on it.
+
+## 4. RunPod account and the model volume
+
+1. Create the account. **Billing: add exactly $20 credit, turn auto-pay (auto-reload) off, turn the low-balance email on.** This credit is the hard monthly cap.
+2. Create a **Restricted** API key with Pods scope only (`pods:read`, `pods:write`). Save it to your password manager. Check the scope: calling a billing or user endpoint from the API reference with this key must return 403, and `GET https://api.runpod.io/v2/pods` must return 200:
+   ```
+   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $KEY" https://api.runpod.io/v2/pods
+   ```
+   Set the variable without leaving the key in shell history: `read -rs KEY` (paste, Enter), then `unset KEY` afterwards. (Use the key from a shell variable, never on a shared screen. This is the only direct call you make with it; it reads your own empty pod list.)
+3. Create a **25 GB network volume** in a **Secure Cloud** data center that currently shows A5000 stock. Note the volume ID. The volume pins every pod to that data center; if A5000 is sold out there, the gateway falls back to 3090, A40, L4 in the same data center.
+4. Do not create pods by hand. The gateway creates and terminates them.
+
+### RunPod data and logging policy check (before go-live)
+
+Read RunPod's privacy policy, its data and logging documentation and its Trust Center (trust.runpod.io). Confirm that the SOC 2 Type II scope covers Secure Cloud, and note what the policy says about prompt and request logging at the proxy and on the GPU host. Record the result, with the date and the pages read, in `docs/threat-model.md` under T26 (GQ-12). The proxy and the host can see prompts in plaintext while processing; invited users are told this ("processed by a third-party GPU provider, not stored by the service"). If the policy is not acceptable, stop here and raise it.
+
+## 5. Build and publish the engine image
+
+The pod needs a start script (model hash check, flags), so the engine is a thin wrapper over the pinned upstream llama.cpp CUDA image. From the repo root on your Mac:
+
+```
+docker login ghcr.io                       # a token with write:packages; kept in your Docker keychain, not in the repo
+docker buildx build --platform linux/amd64 \
+  -t ghcr.io/<you>/lls-engine:<yyyymmdd> --push deploy/targets/runpod-engine
+docker buildx imagetools inspect ghcr.io/<you>/lls-engine:<yyyymmdd>     # copy the Digest line
+```
+
+In GitHub, set the package visibility to **public** (RunPod pulls it without credentials; it contains no secrets or weights). The value for `ENGINE_IMAGE` is `ghcr.io/<you>/lls-engine@sha256:<digest>`: always by digest, never by tag.
+
+## 6. Model hash and weights
+
+1. Choose the GGUF: Qwen3-30B-A3B-Instruct-2507, Q4_K_M, about 18.6 GB, Apache 2.0, from a Hugging Face repo you trust. Note the repo (`owner/name`) and the exact file name.
+2. On that file's Hugging Face page, copy the SHA256 shown for the file. Compare it against a second source if the publisher gives one (for example the model card). This is the `MODEL_SHA256` value.
+3. The first wake downloads the file once into the volume (about 18.6 GB; D7 approval for this download was given at Gate 2, GQ-1). The pod checks the hash before starting the server and refuses to start on mismatch. A `.verified` marker on the volume skips the re-hash on later wakes. If you change the file or the hash, the pod verifies again.
+4. Weights are never in this repo and never on your Mac.
+
+## 7. Secrets and environment on the VM
+
+Secrets are files outside the git clone, owned by the container user (uid 10001), mode 0400:
+
+```
+sudo install -d -m 0700 -o 10001 -g 10001 /etc/lls/secrets
+sudo sh -c 'umask 077; cat > /etc/lls/secrets/runpod_api_key'        # paste the key, Enter, Ctrl-D
+sudo sh -c 'umask 077; cat > /etc/lls/secrets/smtp_password'         # paste the app password, Enter, Ctrl-D
+sudo chown 10001:10001 /etc/lls/secrets/*; sudo chmod 0400 /etc/lls/secrets/*
+```
+
+(Pasting leaves no value in shell history. If the key file ends with a newline, that is fine.)
+
+Then the environment file:
+
+```
+git clone <your repo url> ~/lean-llm-serve && cd ~/lean-llm-serve/projects/lean-llm-serve/deploy/targets/oci-a1-gateway
+cp .env.example .env && chmod 600 .env && nano .env
+```
+
+Fill in: `LLS_PUBLISH_ADDR` (VM private IP), `TLS_HOSTNAME` (VM public IPv4), `DEPLOYMENT_ID` (`[a-z0-9-]`, up to 32), `ENGINE_IMAGE` (the digest reference from step 5), `RUNPOD_NETWORK_VOLUME_ID`, `MODEL_HF_REPO`, `MODEL_FILE`, `MODEL_SHA256`, and the alert variables:
+
+| Variable | Meaning |
+|---|---|
+| `ALERT_EMAIL_TO` | where budget emails go; empty turns alerts off (do not leave it empty) |
+| `ALERT_EMAIL_FROM` | sender address (the mailbox) |
+| `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURITY` (`starttls`), `SMTP_USER` | the mailbox's submission server |
+| `smtp_password` file | the app password, from `/etc/lls/secrets` (never an env value) |
+
+`.env` is git-ignored. `LISTEN_HOST` is fixed to `0.0.0.0` inside the container in `compose.yaml` on purpose, and the only reachable path is the publish line, which binds one specific address (`LLS_PUBLISH_ADDR`:443). Never edit the publish to `0.0.0.0` or drop the address. `LLS_TEST_MODE` must never be set here (it unlocks the mock engine; threat-model R29).
+
+## 8. First deploy
+
+All commands on the VM, in `deploy/targets/oci-a1-gateway`.
+
+1. **Build the image** (on the VM, so it is native aarch64; takes a few minutes):
+   ```
+   docker compose build gateway
+   docker image ls lean-llm-serve:prod
+   ```
+2. **Issue the TLS certificate** (Let's Encrypt IP-address certificate, T1). Ports 80 and 443 must be open in the security list and host firewall, and nothing else may listen on 80:
+   ```
+   ./renew.sh
+   ```
+   It runs a one-shot certbot container that listens on port 80 for a few seconds, then the deploy hook copies the key and chain into the `lls-tls` volume (key mode 600, owner 10001). Short-lived certificates last about 6 days; renewal runs every 12 hours (below). If issuance fails because the IP-address or `shortlived` profile is not accepted, do not fall back to `TLS_MODE=selfsigned` as a steady state: it is a dev fallback with a 30-day certificate and no renewal (threat-model R26). Raise it instead; a domain (`hostname-acme`) is the alternative.
+   Then run `./renew.sh` a second time at once: it must report the certificate as not due and must not request a new one (the deploy hook must not run). If it issues again on every run, stop and raise it: the 12-hour cron would hit Let's Encrypt duplicate-certificate limits and open port 80 twice a day for nothing (threat-model R34).
+3. **Start the gateway:**
+   ```
+   docker compose up -d gateway
+   docker compose logs --tail 50 gateway
+   ```
+   Startup stops on a bad configuration or an unreadable cert or key, and says which variable.
+4. **Schedule renewal** (cron, no systemd unit). `crontab -e`, add (adjust the path):
+   ```
+   17 */12 * * * cd $HOME/lean-llm-serve/projects/lean-llm-serve/deploy/targets/oci-a1-gateway && ./renew.sh 2>&1 | logger -t lls-renew
+   @reboot sleep 90 && cd $HOME/lean-llm-serve/projects/lean-llm-serve/deploy/targets/oci-a1-gateway && ./renew.sh 2>&1 | logger -t lls-renew
+   ```
+   The gateway reloads the files by itself within 60 seconds; no restart.
+5. **Create the admin key** and an invited key (`lls keys` talks to the database; the key prints once):
+   ```
+   docker compose exec gateway lls keys create admin-main --tier P0
+   docker compose exec gateway lls keys create friend-1 --tier P1
+   ```
+   Use one admin key per reference app so one leak is one revoke. Store the keys in your password manager. Export key hashes off-box after changes: `docker compose exec gateway lls keys export > keys-export.txt`, then move the file off the VM.
+6. **Alert path:** `docker compose exec gateway lls alerts status` then `docker compose exec gateway lls alerts test`. Confirm the email arrives. A wrong SMTP setting is otherwise found only when the first stage fires.
+7. **From your Mac:** `curl https://<public-ip>/healthz` (a certificate for an IP is trusted by normal clients, no flags needed) and `curl -H "Authorization: Bearer <admin key>" https://<public-ip>/v1/models`.
+
+### First-deploy checks (first wake)
+
+Do these once, with the admin key, watching the RunPod console. The adapter was verified against the provider docs, not a live account (threat-model R18).
+
+1. Wake by hand: `docker compose exec gateway lls engine wake`, then poll `docker compose exec gateway lls engine status`. The first wake downloads and hashes the model; expect 10 to 25 minutes. The default `WAKE_TIMEOUT_S` is 480 s and ends the first wake with a timeout and a pod termination; that is expected if the download is slower. Raise `WAKE_TIMEOUT_S` in `.env` for the first wake only (`docker compose up -d gateway` to apply), and lower it again afterwards. The model is on the volume, so later wakes only load it (1.5 to 4 minutes).
+2. **AD-29, data center pinning.** In the RunPod console, open the running pod and confirm it is **Secure Cloud**, in the **same data center as the network volume**, with the volume mounted at `/workspace`, on an A5000 (or a listed fallback). If it landed elsewhere or without the volume, terminate it (`lls engine sleep`), record it, and stop: the gateway does not pass a data center id and relies on the volume to pin it.
+3. **Pod id.** The pod id must be lowercase letters and digits only. A `pod_` style id is refused by the gateway (fail closed): the wake fails with a clear error; record it.
+4. **Rate.** `lls engine status` (or `lls usage`) must show a numeric hourly rate at or under `ENGINE_MAX_USD_H` (0.59). A missing or non-numeric rate aborts the wake and terminates the pod (fail closed).
+5. **Engine surface.** While awake, open the pod's proxy URL (`https://<pod-id>-8080.proxy.runpod.net`) from your Mac: `/health` and `/v1/models` answer; `POST /v1/chat/completions`, `/slots`, `/props` and `/metrics` must not answer without a key (401 or 404). The per-wake key is known only to the gateway.
+6. **Streaming usage.** Send a streamed request through the gateway; the final chunk should carry token usage. If not, the gateway counts tokens itself (tested); note it.
+7. **Fit and speed.** Check VRAM in the console (the plan expects about 21.5 to 22 of 24 GB with 4 slots). If the pod fails with an out-of-memory error, set `ENGINE_SLOTS=3` and `P1_MAX_SLOTS=2` (it must stay below `ENGINE_SLOTS`) and change `--parallel 3 --ctx-size 24576` in `deploy/targets/runpod-engine/entrypoint.sh`, rebuild and republish the engine image (step 5), update `ENGINE_IMAGE`. Measure tokens per second and cold-start time from a few requests and write them down. Check whether RunPod offers a pod-side lifetime limit; if so, set it to 8 hours (`HOST_MAX_UPTIME_H`).
+8. `docker compose exec gateway lls engine sleep`. In the RunPod console confirm no pod remains. The meter and the console balance should agree to within cents (`lls usage`).
+9. Week one: check the Oracle instance metrics against the idle-reclaim thresholds.
+
+## 9. Everyday operation
+
+- **Admin socket.** Power and budget commands go over a Unix socket inside the container (`DATA_DIR/admin.sock`, mode 0600, never a TCP port), reached by running the CLI inside the container over your SSH session:
+  ```
+  docker compose exec gateway lls engine status          # also: wake, sleep
+  docker compose exec gateway lls budget show            # also: budget set <usd> (this month only, audited)
+  docker compose exec gateway lls usage
+  ```
+  Do not publish or forward this socket.
+- **Monthly top-up, on the 1st (UTC):** top RunPod credit up to **exactly $20**, auto-pay off. Keep the balance above $0: at $0 RunPod stops pods, storage keeps billing, and if the balance stays at $0 the volume may eventually be terminated (no documented day count), which means re-downloading the 18.6 GB model (needs D7 approval again).
+- **Certificate expiry check** (from your Mac, weekly or after any reboot):
+  ```
+  echo | openssl s_client -connect <public-ip>:443 2>/dev/null | openssl x509 -noout -enddate
+  ```
+  The date should be at most a few days ahead and keep moving. If it is within 24 hours of expiry, run `./renew.sh` by hand and read `journalctl -t lls-renew`. An expired certificate fails closed: clients refuse to connect.
+- **Budget emails:** at 70 percent (warning), 85 percent (invited P1 refused) and 100 percent (all generation refused, pod terminated, gateway stays up). `lls alerts status` shows delivery state.
+- **After a rebuild or restart:** the gateway reaps its own warm pod at boot by design. Set the meter from the RunPod balance if the data volume was lost (threat-model T30).
+
+## 10. Updates
+
+Update when the engine is asleep (`lls engine status`); recreating the container reaps a warm pod.
+
+```
+cd ~/lean-llm-serve && git pull
+cd projects/lean-llm-serve/deploy/targets/oci-a1-gateway
+docker compose build gateway && docker compose up -d gateway
+docker compose logs --tail 30 gateway
+curl https://<public-ip>/healthz
+```
+
+Dependency changes: regenerate `requirements-hashed.txt` with `deploy/hashes.sh` (needs Docker; run on your Mac), and review the diff. A changed hash for an unchanged pin is a red flag. Rebuild on a schedule (monthly): the base image gets no automatic security updates and no image scanning runs (R30).
+
+### Bump an image digest
+
+Digests are pinned in four places. For each, get the index digest, replace it, rebuild, and rerun the checks in step 8.
+
+| Image | Where pinned | Get the new digest |
+|---|---|---|
+| python 3.12 slim (gateway) | `deploy/Dockerfile` (`PYTHON_IMAGE`) **and** `deploy/hashes.sh` (keep them identical) | `docker buildx imagetools inspect python:3.12-slim` |
+| certbot | `deploy/targets/oci-a1-gateway/compose.yaml` | `docker buildx imagetools inspect certbot/certbot:latest` (note the version with `docker run --rm --entrypoint certbot <ref> --version`) |
+| llama.cpp CUDA (engine base) | `deploy/targets/runpod-engine/Dockerfile` | `docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server-cuda` |
+| engine image (what the pod runs) | `ENGINE_IMAGE` in the VM's `.env` | step 5: publish, inspect, copy the Digest line |
+
+Use the index (list) `Digest:` line, not a per-platform digest, so the same line works on arm64 and amd64. After bumping the llama.cpp base, repeat first-deploy checks 1 to 8 (flag spellings can change between releases).
+
+## 11. Teardown
+
+1. `docker compose exec gateway lls engine sleep`; confirm in the RunPod console that no pod exists.
+2. Export keys off-box if you will rebuild: `lls keys export`.
+3. `docker compose down` stops the gateway and keeps data. `docker compose down -v` also deletes the key store, the TLS files and the certbot state; there is no backup.
+4. RunPod: delete the network volume (stops the $1.75/month), delete the Restricted API key, leave the balance to expire or ask for a refund per RunPod's terms.
+5. Oracle: terminate the instance (and its boot volume), delete the VCN, delete the budget. Delete the GHCR package if no longer needed.
+6. Shred local copies of keys and `.env` from the VM before terminating it.
+
+## 12. Open items from the provider brief (human-briefs/providers.md)
+
+| Item | Status |
+|---|---|
+| RunPod volume at a $0 balance | Resolved in the brief (may eventually be terminated, no day count). Control: step 9 monthly top-up, low-balance email on |
+| Oracle Free Tier billing wording | Resolved (card not charged unless upgraded). Control: step 2, Free Tier only, $1 budget alert |
+| RunPod SOC 2 scope | Check the Trust Center in step 4 and record the result in threat-model.md T26 |
+| Unverified: account closure reports | Accepted; keep `keys export` off-box; the gateway moves by one deploy-target folder |
+| Unverified: pod id charset, data-center pinning, `cost` meaning | First-deploy checks 2 to 4 (step 8) |
+| Unverified: `stream_options.include_usage` on llama-server | First-deploy check 6 |

@@ -1,0 +1,93 @@
+# Production gateway on the Oracle Always Free A1 VM (aarch64). Human-run from RUNBOOK.md; agents never apply it.
+# Separate from ../../compose.yaml (the local mock-engine file): no LLS_TEST_MODE, no mock engine, no self-signed TLS.
+#
+# Run from this directory, with a .env copied from .env.example (compose reads it for ${...} values and the gateway
+# reads it as its environment):
+#   docker compose build gateway && docker compose up -d gateway
+# Renewal (one-shot, port 80 open for seconds, run by cron, see RUNBOOK.md):  ./renew.sh
+#
+# No systemd unit and no long-running helper: the Docker daemon restarts the gateway (restart: unless-stopped), cron runs
+# the renewal. Nothing in this file holds a secret; secrets are files under ${LLS_SECRETS_DIR}, outside the git clone.
+name: lls-gateway
+services:
+  gateway:
+    build:
+      context: ../../..
+      dockerfile: deploy/Dockerfile
+    image: lean-llm-serve:prod
+    env_file: .env
+    environment:
+      # Explicit on purpose (the image leaves LISTEN_HOST unset: fail closed). 0.0.0.0 is the container interface only;
+      # reachability is decided by the publish below, which names one host address.
+      LISTEN_HOST: 0.0.0.0
+      LISTEN_PORT: "8000"
+      TLS_MODE: ip-acme
+      TLS_CERT_FILE: /tls/fullchain.pem
+      TLS_KEY_FILE: /tls/privkey.pem
+      ENGINE_HOST: runpod
+      RUNPOD_API_KEY_FILE: /run/secrets/runpod_api_key
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    ports:
+      # The VM's private address (the one OCI maps to the public IP), never 0.0.0.0. 443 is the public port.
+      - "${LLS_PUBLISH_ADDR:?set the VM private IP in .env}:443:8000"
+    volumes:
+      - lls-data:/var/lib/lean-llm-serve
+      - lls-tls:/tls:ro
+      - ${LLS_SECRETS_DIR:-/etc/lls/secrets}:/run/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 768m
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  # One-shot: only runs through `docker compose run` (profile), never at `up`.
+  certbot:
+    profiles: ["renew"]
+    # certbot 5.10.0, multi-arch index digest (amd64, arm64) checked 2026-11-21. Bump: RUNBOOK "Bump an image digest".
+    image: certbot/certbot@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d
+    entrypoint: ["certbot"]
+    # Let's Encrypt IP-address certificate: short-lived profile, HTTP-01 on port 80. Re-running while the cert is
+    # not yet due is a no-op ("keeping the existing certificate"); the deploy hook runs only after an issuance.
+    command:
+      - certonly
+      - --standalone
+      - --non-interactive
+      - --agree-tos
+      - --register-unsafely-without-email
+      - --cert-name
+      - lls
+      - --preferred-profile
+      - shortlived
+      - --ip-address
+      - ${TLS_HOSTNAME:?set the public IP in .env}
+      - --deploy-hook
+      - /hook/deploy-hook.sh
+    ports:
+      - "${LLS_PUBLISH_ADDR:?set the VM private IP in .env}:80:80"
+    volumes:
+      - lls-certbot:/etc/letsencrypt
+      - lls-tls:/tls-out
+      - ./deploy-hook.sh:/hook/deploy-hook.sh:ro
+    tmpfs:
+      - /tmp:size=16m
+      - /var/lib/letsencrypt:size=16m
+      - /var/log/letsencrypt:size=16m
+    read_only: true
+    cap_drop: [ALL]
+    # NET_BIND_SERVICE: port 80 inside the container. CHOWN: hand the key to the gateway user. FOWNER and DAC_OVERRIDE:
+    # certbot's own file handling as root without the default capability set.
+    cap_add: [NET_BIND_SERVICE, CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+
+volumes:
+  lls-data:      # SQLite store, admin socket. No automatic snapshots or backups (threat-model T13).
+  lls-tls:       # cert and key copies for the gateway (uid 10001, key mode 600), written only by the deploy hook
+  lls-certbot:   # certbot account and lineage state

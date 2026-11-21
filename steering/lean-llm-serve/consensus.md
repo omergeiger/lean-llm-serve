@@ -1,31 +1,30 @@
 ## Last Updated
-2026-11-21T05:04:45Z
-
+2026-11-21T05:09:43Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Step 11 Docker part done. Infra-engineer built deploy/Dockerfile (python:3.12-slim by digest, multi-stage, uid 10001, hashed install, openssl present), deploy/compose.yaml (mock engine, loopback publish, read-only, cap_drop ALL), deploy/hashes.sh, requirements-hashed.txt, .dockerignore. Local run OK: healthz 200, readyz 200, chat 200, no key 401; all containers stopped and removed.
-- Security-engineer: removed the image default LISTEN_HOST=0.0.0.0 (fail closed), pinned the hashes.sh resolver by digest, chmod fix; threat-model.md section 12, R29-R31.
-- QA-reviewer: `.venv/bin/python -m pytest -q` -> 488 passed in 4.25s; `.venv/bin/ruff check .` -> All checks passed!; token scan clean; leanness 12/12. Docker pieces ACCEPTED; step 11 stays open (targets and RUNBOOK). x86_64 hashes unverified locally.
-- Architect not run (plan covers step 11). Token-shape scan: clean, no redactions.
+- Step 11 finished. Infra-engineer wrote deploy/targets/oci-a1-gateway (production compose, one-shot certbot by digest, renew.sh, deploy-hook.sh, .env.example), deploy/targets/runpod-engine (wrapper Dockerfile, entrypoint.sh with sha256 check, llama.cpp flags) and deploy/RUNBOOK.md (written, never applied).
+- Security-engineer: no blockers; added runpod startup validation in app.py (digest-pinned image, model repo/file/sha256 required) with a test, --proto-redir, runbook fixes; threat-model.md section 13, R32-R37, RunPod policy check recorded as a go-live blocker (T26).
+- QA-reviewer: `.venv/bin/python -m pytest -q` -> 489 passed in 4.23s; `.venv/bin/ruff check .` -> All checks passed!; token scan clean; leanness 10/12. Step 11 complete, ADVANCE; engine and gateway image builds not run, live-server smoke not run.
+- Architect not run. Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Image leaves LISTEN_HOST unset (loopback default); production RUNBOOK/unit must set it explicitly with a specific publish address.
-- Compose is test-mode mock only; production gets a separate file (R29).
+- Cert renewal uses a cron-run one-shot certbot container instead of a systemd timer (leaner, no unit); ADR-0003 and build-plan need a one-line note (step 12).
+- Engine wrapper image must be published to a public registry by the human; model repo/file/hash left blank in .env.example on purpose.
 
 ## Next Action
-Finish step 11: deploy/targets/oci-a1-gateway (production compose, ip-acme TLS, certbot pinned by digest, LISTEN_HOST set), deploy/targets/runpod-engine (llama.cpp, --flash-attn on, per build-plan section 6), and deploy/RUNBOOK.md (written, never applied; digest bump, hashes.sh, host disk encryption, RunPod policy check). Infra-engineer first, security-engineer reviews, QA gates. Then step 12.
+Step 12: architect first (add cron-vs-systemd note to build-plan and ADR-0003 as an implementation note, refresh plan), backend-engineer builds the replay harness for the three app shapes on the mock engine with tests, plus a runbook step for llama-bench and cold-start timing and a live-server smoke; security-engineer if public surface touched; QA gates. Then step 13 docs (api.md, operator-guide.md, onboarding.md, FR/NFR-to-test table).
 
 ## Team State
-Steps 1-10 done and gated on code; step 11 half done. No blockers, no disputes. Docker reachable and working.
+Steps 1-11 done and gated; step 11 image builds unverified (cheap gateway build to check at step 12). No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-10: done | step 11: Docker/compose/hashes done and accepted, targets and RUNBOOK pending | steps 12-13: not started
-Last quality gate: PASS on code/tests/lint and image check (cycle 25, 488 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table, RUNBOOK absent (scheduled steps 11-13)
+Build status: steps 1-11: done | step 12: not started | step 13: not started
+Last quality gate: PASS on code/tests/lint (cycle 26, 489 passed); FAIL items: docs api.md and operator-guide.md missing, no FR/NFR-to-test table (scheduled steps 12-13)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -75,6 +74,8 @@ Last quality gate: PASS on code/tests/lint and image check (cycle 25, 488 passed
 - AD-47 (c24): TLS cert expiry not checked at load (stdlib cannot parse); control is the runbook expiry check. tlsreload.py.
 - AD-48 (c24): ACME modes read TLS_CERT_FILE/TLS_KEY_FILE, missing = exit 2 in build_reloader; reload is a fixed 60 s poll (no env var); selfsigned regenerates a 30-day cert each start and is allowed on public listeners with a warning (R26). tlsreload.py, __main__.py.
 - AD-49 (c25): image sets no LISTEN_HOST (loopback default); compose sets 0.0.0.0 with loopback-only publish; hashes cover cp312 manylinux x86_64/aarch64 only; no image HEALTHCHECK. deploy/Dockerfile, deploy/compose.yaml.
+- AD-50 (c26): runpod host startup refuses unless ENGINE_IMAGE is repo@sha256:<64 hex> and MODEL_HF_REPO, MODEL_FILE, MODEL_SHA256 are valid. app.py.
+- AD-51 (c26): cert renewal via cron one-shot certbot, no systemd timer; LLS_PUBLISH_ADDR and LLS_SECRETS_DIR are compose-only variables. deploy/targets/oci-a1-gateway.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions
