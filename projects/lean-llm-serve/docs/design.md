@@ -79,12 +79,12 @@ All values are env vars, set per deploy profile. Accepted profile: GPU A.
 | `keys` | id, name, tier, sha256 hash, 8-char prefix, quota overrides, created, revoked_at | until deleted |
 | `requests` | id, ts, key_id, tier, status (`ok`/`error`/`client_gone`), error_code, stream, prompt/completion tokens, queue_wait_ms, duration_ms (no `session_id`, `user` or text; one model, so not stored per row) | 30 d all tiers |
 | `content` | request_id (= `requests.id`), ts, key_id, response_id (`chatcmpl-` id), messages JSON, completion | P0 only, 30 d; P1 content is not stored by the service (P1 `content_days` fixed at 0) |
-| `usage_daily` | key_id, day (UTC), requests, tokens, gpu_s (no wake counter: wake counts are queried from `wakes`, S24/AD-7) | 400 d |
+| `usage_daily` | key_id, day (UTC), requests, tokens, gpu_s. No wake column: wake limits and the wake counts in `lls usage` come from the `wakes` table only (S24, AD-7) | 400 d |
 | `awake_daily` | day (UTC), p0_s, p1_only_s | 400 d |
-| `meter` | month, engine_awake_s, wakes, wake_failures, rate_usd_h, fixed_usd, budget_usd, cap_state | kept |
+| `meter` | month (UTC), budget_usd (the month's cap: `BUDGET_MONTHLY_USD` or `lls budget set`), stage (high-water, never lowered in the month), cap_state (`''`/`capped`). Awake seconds and rates are not stored: the estimate is derived from `wakes` rows (`rate_usd_h`, unknown or 0 charged at `ENGINE_MAX_USD_H`) plus `COST_FIXED_MONTHLY_USD` (AD-36, AD-38) | kept |
 | `wakes` (wake audit log) | id, started_at, cause (`request`/`cli`), key_id, tier, pod_id, gpu_type, rate_usd_h, ready_at, ended_at, end_reason (`idle`/`max_uptime`/`cap`/`failed`/`timeout`/`cancelled`/`lost`) | 400 d |
 | `alerts` | month, stage (70/85/100), crossed_at, estimate_usd, budget_usd, sent_at, attempts, last_error (error class only), covered_by | kept |
-| `audit` | ts, actor (`cli`), action (`budget_set`, `engine_wake`, `engine_sleep`, `key_*`), old, new | 400 d |
+| `audit` | id, ts, actor (`cli`), action (`key_*`, `content_*`, `budget_set`, and the admin-socket commands `engine_wake`, `engine_sleep`, `engine_status`, `budget_reload`, `alerts_test`), detail (text or JSON, never a secret) | 400 d |
 
 Retention comes from the tier table; missing or invalid `content_days` means 0 and fails startup validation. Logs carry allow-listed metadata fields only, never bodies or keys. No content ever reaches the engine host's disk: llama-server runs without prompt logging, and the network volume holds only weights. `wakes` replaces the earlier `engine_hosts` table. Runbook: no automatic snapshots or backups of the gateway volume (T13).
 
@@ -239,7 +239,7 @@ S1-S10 as accepted in cycle 5; S11-S21 answered in section 14.
 
 ## 11. Build plan
 
-Superseded as the order of work by [build-plan.md](build-plan.md) (cycle 9); the table below is kept as the Gate 2 record, and the runbook items remain the infra-engineer's input. Order of work after Gate 2 ("Design approved"). Each step lands with tests that run on the Mac with the mock engine, mock engine host and mock sender.
+Superseded as the order of work by [build-plan.md](build-plan.md) (cycle 9; as of cycle 28 steps 1-12 are done and the docs step is detailed in build-plan.md section 9); the table below is kept as the Gate 2 record, and the runbook items remain the infra-engineer's input. Order of work after Gate 2 ("Design approved"). Each step lands with tests that run on the Mac with the mock engine, mock engine host and mock sender.
 
 | # | Step | Owner | Done when |
 |---|---|---|---|
@@ -253,11 +253,11 @@ Superseded as the order of work by [build-plan.md](build-plan.md) (cycle 9); the
 | 8 | `cost` meter, stages, cap behavior (GQ-9 A), `lls budget` with audit | backend-engineer | FR-22, NFR-8, T31 tests with a fake clock |
 | 9 | `alerts`: stage records, `SmtpSender`, retry task, boot resume, `lls alerts test/status` | backend-engineer, security review | FR-34 tests with `MockSender`: once per stage per month across restarts, combined crossing, retries, sender failure never changes request outcome or cap; SMTP path tested against a local stub server only |
 | 10 | Streaming pass-through with usage | backend-engineer | FR-5 tests |
-| 11 | `tlsreload`; gateway Dockerfile (multi-arch); compose; `deploy/targets/oci-a1-gateway/` and `deploy/targets/runpod-engine/` (pinned CUDA image, flags, hash-check start command); systemd cert timer; `deploy/RUNBOOK.md` (written, never run) with the items below | infra-engineer | Images build locally if Docker runs; leanness scored; S3/S4/N1-N4 checklist |
+| 11 | `tlsreload`; gateway Dockerfile (multi-arch); compose; `deploy/targets/oci-a1-gateway/` and `deploy/targets/runpod-engine/` (pinned CUDA image, flags, hash-check start command); cert renewal (built as a cron-run one-shot certbot container, `renew.sh`, AD-51, instead of the systemd timer first planned); `deploy/RUNBOOK.md` (written, never run) with the items below | infra-engineer | Images build locally if Docker runs; leanness scored; S3/S4/N1-N4 checklist |
 | 12 | Replay harness for the three app shapes; `llama-bench` and cold-start timing step in the runbook | backend-engineer | Passes against the mock |
 | 13 | API reference, operator guide (wake, wake limits, cap, top-up, alerts), invited-user onboarding (warm-up behavior, "not stored by the service", third-party GPU provider disclosure) | docs-writer | FR-32 coverage |
 
-**Runbook items for the infra-engineer (`deploy/RUNBOOK.md` does not exist yet; human-run):**
+**Runbook items (human-run; now written in [deploy/RUNBOOK.md](../deploy/RUNBOOK.md), cycles 25-27):**
 1. Oracle sign-up in a home region with A1 capacity; keep the account Free Tier only (Oracle docs: the card is not charged unless the account is upgraded; a temporary verification hold may appear); create A1 1 OCPU / 2 GB; budget alert.
 2. Gateway security list: ingress 443 and 80 only; mirror in iptables; egress allows the SMTP submission port.
 3. RunPod: create account, add $20 credit, auto-pay off, low-balance email on; create a Restricted API key with Pods scope only (v2 scopes `pods:read`, `pods:write`), store it as a 0400 file; verify the scope at first use (billing, team and user endpoints must fail); create a 25 GB network volume in a **Secure Cloud** data center with A5000 stock.

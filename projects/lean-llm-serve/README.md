@@ -1,0 +1,32 @@
+# lean-llm-serve
+
+A small, cloud-hostable service that serves one open-weight language model through an OpenAI-compatible chat-completions API, with a two-tier priority queue (admin first, invited users on spare capacity), hand-issued API keys with quotas, per-tier retention, an in-service spend meter, and an on-demand GPU that sleeps when idle.
+
+Roadmap: Milestone 1 (this repository) is LLM serving. Support for agentic applications (memory, tool calls, MCP, multi-agent) is planned for later and is not available yet; the API rejects those fields with `unsupported_feature`.
+
+## Quick start (no GPU, no cloud)
+
+From this directory, with Python 3.12 in a project virtual environment:
+
+```
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+uv pip install --python .venv/bin/python -e . --no-deps
+tests/smoke.sh                                  # live server on loopback with the mock engine
+.venv/bin/python -m pytest                      # full test suite
+```
+
+To run the server by hand and create a key, see [docs/operator-guide.md](docs/operator-guide.md).
+
+## Where to look
+
+| You are | Read |
+|---|---|
+| Calling the API | [docs/api.md](docs/api.md) |
+| An invited user | [docs/onboarding.md](docs/onboarding.md) |
+| Running the service | [docs/operator-guide.md](docs/operator-guide.md) |
+| Deploying or tearing down | [deploy/RUNBOOK.md](deploy/RUNBOOK.md) |
+| Contributing | [docs/design.md](docs/design.md), [docs/adr/](docs/adr/), [docs/traceability.md](docs/traceability.md), [docs/threat-model.md](docs/threat-model.md) |
+| Checking requirements | [docs/prd.md](docs/prd.md), [docs/traceability.md](docs/traceability.md) |
+
+Configuration is environment variables only; every variable is listed in [.env.example](.env.example).
