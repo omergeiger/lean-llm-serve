@@ -113,6 +113,19 @@ def test_html_attributes_the_design_requires():
     assert 'role="status"' in html and 'role="alert"' in html
 
 
+def test_every_form_posts_so_a_key_can_never_reach_a_url():
+    html = (STATIC / "index.html").read_text()
+    forms = re.findall(r"<form\b[^>]*>", html)
+    assert len(forms) == 2 and all('method="post"' in f for f in forms)
+    assert not re.search(r"method\s*=\s*[\"']?get", html, re.I)
+
+
+def test_a_stale_turn_is_guarded_by_the_per_turn_token():
+    app = (STATIC / "app.mjs").read_text()
+    assert re.search(r"function newChat\(\) \{\s*gate\.invalidate\(\)", app)
+    assert "gate.begin()" in app and "if (!live()) return;" in app
+
+
 def test_icon_svg_is_inert():
     svg = (STATIC / "icon.svg").read_text()
     assert svg.lstrip().startswith("<svg")

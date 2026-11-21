@@ -56,4 +56,9 @@ CODE="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/js
 # 4. Models list.
 curl -fsS -H 'Authorization: Bearer p1:guest' "$BASE/v1/models" | grep -q '"data"' || fail "/v1/models"
 
+# 5. Chat UI page (M1.5): served with the CSP header, and the tier header on /v1/models.
+HDRS="$(curl -fsS -D - -o /dev/null "$BASE/chat")"
+echo "$HDRS" | grep -qi '^content-security-policy: .*default-src .none.' || fail "/chat is missing the CSP header"
+curl -fsS -D - -o /dev/null -H 'Authorization: Bearer p1:guest' "$BASE/v1/models" | grep -qi '^x-lls-tier: P1' || fail "x-lls-tier header"
+
 echo "smoke OK on $BASE"

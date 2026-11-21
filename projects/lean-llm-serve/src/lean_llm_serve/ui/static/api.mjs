@@ -26,6 +26,7 @@ function call(path, init) {
 }
 
 function authHeaders(extra) {
+  if (typeof credential !== 'string' || credential === '') throw new Error('no key'); // never send "Bearer null"
   return { ...extra, Authorization: 'Bearer ' + credential };
 }
 

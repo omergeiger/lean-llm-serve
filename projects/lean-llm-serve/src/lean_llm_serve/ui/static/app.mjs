@@ -7,7 +7,7 @@ import { describeError, describeResponse, networkErrorText, noticeText } from '.
 import { decide, MAX_HINT_S } from './retry.mjs';
 import { parseLimit, trim, MAX_RECUTS } from './trim.mjs';
 import { parse } from './markdown.mjs';
-import { Conversation } from './conversation.mjs';
+import { Conversation, TurnGate } from './conversation.mjs';
 
 const $ = (id) => document.getElementById(id);
 const keyPanel = $('key-panel');
@@ -43,6 +43,7 @@ const READY_TEXT = {
 };
 
 const conv = new Conversation();
+const gate = new TurnGate(); // per-turn id: a stale turn must not touch a newer state
 const nodes = new Map(); // conversation item -> its DOM node
 let busy = false;
 let abortCtl = null;
@@ -323,7 +324,7 @@ async function waitThenDecide(hintS, retries, elapsed, signal) {
 
 // ---- one request ---------------------------------------------------------------------------------
 
-async function attempt(item, signal) {
+async function attempt(item, signal, live) {
   let response;
   try {
     response = await api.chatStream(conv.messages(), signal);
@@ -344,6 +345,7 @@ async function attempt(item, signal) {
   try {
     while (!sawDone) {
       const { done, value } = await reader.read();
+      if (!live()) return { kind: 'stopped' }; // the conversation was cleared: drop late events
       if (done) break;
       for (const ev of parser.feed(decoder.decode(value, { stream: true }))) {
         if (ev.type === 'delta') {
@@ -387,6 +389,8 @@ function applyCut() {
 }
 
 async function runTurn(cutMode) {
+  const turnId = gate.begin();
+  const live = () => gate.isLive(turnId);
   busy = true;
   clearError();
   updateControls();
@@ -403,7 +407,7 @@ async function runTurn(cutMode) {
   let outcome = 'failed';
   try {
     for (;;) {
-      const r = await attempt(item, ctl.signal);
+      const r = await attempt(item, ctl.signal, live);
       if (r.kind === 'done') {
         conv.finish(item, 'done', r.finish);
         outcome = 'done';
@@ -452,15 +456,18 @@ async function runTurn(cutMode) {
       break;
     }
   } finally {
-    stopWait();
-    abortCtl = null;
+    if (live()) {
+      stopWait();
+      abortCtl = null;
+    }
   }
+  if (!live()) return; // newChat or Forget key ran meanwhile: it already reset the page
   finishTurn(item, outcome);
   busy = false;
   updateControls();
   if (outcome === 'done' || outcome === 'stopped') {
     const fresh = await api.ready();
-    showService(fresh);
+    if (live()) showService(fresh);
   }
 }
 
@@ -535,7 +542,12 @@ function resendLast(cutMode) {
 }
 
 function newChat() {
+  gate.invalidate();
   if (abortCtl) abortCtl.abort();
+  abortCtl = null;
+  stopWait();
+  if (renderTimer !== null) clearTimeout(renderTimer);
+  renderTimer = null;
   conv.clear();
   nodes.clear();
   thread.replaceChildren();

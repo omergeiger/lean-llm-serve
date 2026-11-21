@@ -17,7 +17,7 @@
 <main id="app">
   <section id="key-panel" aria-labelledby="key-title">
     <h2 id="key-title">Enter your key</h2>
-    <form id="key-form">
+    <form id="key-form" method="post">
       <input type="text" name="username" value="lean-llm-serve" autocomplete="username" tabindex="-1" aria-hidden="true" class="visually-hidden">
       <label for="key-input">API key</label>
       <input type="password" id="key-input" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" required>
@@ -39,7 +39,7 @@
         <button type="button" id="new-from-error-btn" hidden>New chat</button>
       </div>
     </div>
-    <form id="composer">
+    <form id="composer" method="post">
       <label for="input" class="visually-hidden">Message</label>
       <textarea id="input" dir="auto" rows="3" placeholder="Type a message"></textarea>
       <div class="row">

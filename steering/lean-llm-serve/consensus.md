@@ -1,30 +1,31 @@
 ## Last Updated
-2026-11-21T08:05:44Z
+2026-11-21T08:08:10Z
+
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Security-engineer reviewed U3 (app.mjs, api.mjs, DOM sinks, key lifecycle, retry loop, notice): no blocking findings; 3 non-blocking hardening items (form method="post", Bearer-null guard, per-turn token for newChat race); threat-model.md section 18 added.
-- PM applied FR-46 wording clarification inside Approved v5 (erratum E-2, section 9 wording); no new version.
-- No code changed this cycle, so no qa-reviewer run. U4 deferred (3-agent cap, qa required after code).
+- Backend-engineer built U4: live-server tests tests/integration/test_ui_live.py (SM-10 stop running/queued, SM-9 P1/P0, SM-8 local) and smoke.sh additions; applied the three U3 hardening items (method="post", Bearer-null guard, TurnGate per-turn id).
+- Qa-reviewer: PASS. pytest 831 passed, 1 deselected; node 93 pass, 0 fail; ruff check and format clean; smoke OK; leanness 12/12. U4 complete.
+- Security-engineer not needed: no public surface change (UI static assets and tests only).
 - Token-shape scan clean, no redactions.
 - Acknowledged directives: O6, D1, D3, D6, D9, D10
 
 ## Key Decisions
-- U3 client security-cleared; the three non-blocking items are folded into U4 scope.
-- FR-46 clarification is an erratum, not a PRD version (matches human Answers: no new version for clarifications).
+- U4 accepted as complete on qa PASS; the 3 hardening items are closed.
+- Build to Harden for M1.5 stays on hold until U5 (docs, manual checklist, traceability) and U6 (threat-model re-check, full gate).
 
 ## Next Action
-Backend-engineer builds U4 (remaining UI items per build-plan 11) plus the three U3 hardening items from the security review, with qa-reviewer after; security-engineer joins if the public surface changes.
+Architect/docs-writer: U5 (chat UI sections in onboarding.md, operator-guide.md, api.md for /chat and x-lls-tier; docs/ui-manual-checklist.md as human runbook step plus RUNBOOK.md entry; traceability rows for FR-35..53, NFR-14..20, SM-8..10), then U6 (security-engineer threat-model re-check, R-S-1/R-S-2 closure; qa-reviewer full M1.5 gate).
 
 ## Team State
-Build: M1.5 U1-U3 done, U3 security-reviewed; U4 next. M1 unchanged and release-ready.
+Build: M1.5 U1-U4 done, U5-U6 not started. M1 unchanged and release-ready.
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1, U2, U3 done, U4-U6 not started
-Last quality gate: PASS (cycle 34, M1); partial PASS on M1.5 U1-U3 (cycle 38), exit gate not run
+Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1-U4 done, U5-U6 not started
+Last quality gate: PASS (cycle 40, M1.5 U4); M1.5 exit gate not run
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -102,6 +103,9 @@ Last quality gate: PASS (cycle 34, M1); partial PASS on M1.5 U1-U3 (cycle 38), e
 
 - AD-73 (c38): a turn failing before any answer text is removed from the thread and its message returned to the input (Send is the retry); with partial text it stays marked failed with a Retry button. ui/static/app.mjs.
 - AD-74 (c38): retry-after hint is clamped to 600 s in the retry time limit (security non-blocking suggestion). retry.mjs.
+
+- AD-75 (c40): SM-10 live tests run at ENGINE_SLOTS=2 with P1_MAX_SLOTS=1 (config minimum is 2); Stop simulated by closing the connection; "admitted" = no 429 within 2 s. tests/integration/test_ui_live.py.
+- AD-76 (c40): TurnGate lives in ui/static/conversation.mjs (testable in Node); per-turn id invalidated by newChat; authHeaders() throws on missing key; both forms method="post". ui/static/.
 
 
 ## Open Questions

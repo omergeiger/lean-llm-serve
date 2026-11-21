@@ -82,3 +82,24 @@ export class Conversation {
     this.items = [];
   }
 }
+
+// One id per turn. newChat() and Forget key invalidate it, so a turn that is still unwinding after its
+// conversation was cleared can no longer touch the page or the busy state of a later turn. Pure: no DOM.
+export class TurnGate {
+  constructor() {
+    this.current = 0;
+  }
+
+  begin() {
+    this.current += 1;
+    return this.current;
+  }
+
+  invalidate() {
+    this.current += 1;
+  }
+
+  isLive(id) {
+    return id === this.current;
+  }
+}

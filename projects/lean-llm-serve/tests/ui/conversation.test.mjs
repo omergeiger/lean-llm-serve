@@ -95,3 +95,15 @@ test('clear empties the conversation', () => {
   assert.ok(c.isEmpty);
   assert.deepEqual(c.messages(), []);
 });
+
+test('TurnGate: a token is live only until the next begin or invalidate (newChat race)', async () => {
+  const { TurnGate } = await import('../../src/lean_llm_serve/ui/static/conversation.mjs');
+  const g = new TurnGate();
+  const a = g.begin();
+  assert.equal(g.isLive(a), true);
+  g.invalidate(); // newChat while turn a is still unwinding
+  assert.equal(g.isLive(a), false);
+  const b = g.begin(); // a new turn starts in that window
+  assert.equal(g.isLive(b), true);
+  assert.equal(g.isLive(a), false); // a's late events and finally block are ignored
+});
