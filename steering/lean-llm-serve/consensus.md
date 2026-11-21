@@ -1,31 +1,31 @@
 ## Last Updated
-2026-11-21T05:54:32Z
+2026-11-21T05:58:44Z
 
 ## Current Phase
 Harden
 
 ## What We Did This Cycle
-- Docs-writer closed the cycle-30 gate item 7 gap: api.md (Restarts/SIGTERM, output nesting cap 16, schema cap 64) and operator-guide.md (load tests, stopping and restarting, structured-output limits, what invited users are told).
-- Backend-engineer H8 (AD-60 part 2): reject_ref_hazards refuses cyclic local $ref, $dynamicRef/$recursiveRef and more than 8 $ref as unsupported_feature; new tests/unit/test_structured_refs.py; api.md updated. proxy_headers change skipped (AD-64).
-- QA-reviewer gate: `.venv/bin/python -m pytest` -> 520 passed, 1 deselected in 13.36s; `-m load` -> 3 passed, 518 deselected in 22.91s; ruff check clean; ruff format --check 103 files already formatted; `bash tests/smoke.sh` -> smoke OK; no leftover processes. Items 1-11 PASS, leanness 12/12. Verdict ADVANCE.
-- H6 (cost guardrail RUNBOOK checklist) not started this cycle (3-agent cap).
+- Infra-engineer H6: cost-guardrail checklist added as RUNBOOK section 13 (AD-59).
+- Security-engineer H7: threat-model.md fixes (R17, H3-2, H3-8, R39, T18, R4, T16, new section 15); proxy_headers=False set in __main__.py with tests/unit/test_main_config.py (AD-64 resolved).
+- QA-reviewer gate: `.venv/bin/pytest -q` -> 521 passed, 1 deselected in 13.35s; `-m load` -> 3 passed, 519 deselected in 22.96s; ruff check clean; ruff format --check 104 files formatted; `bash tests/smoke.sh` -> smoke OK; no leftover processes. Items 1-11 PASS, leanness 12/12, ADVANCE.
+- Backend Scheduler.close() test and onboarding restart note not done (3-agent cap).
 - Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Non-pointer $ref refused so the "recursive schemas unsupported" guarantee holds (AD-63).
-- proxy_headers left at default until security reviews at H7 (AD-64).
+- proxy_headers=False: no proxy fronts uvicorn and the throttle keys on peer address; a future proxy needs a new ADR (AD-64 final).
+- Cost guardrails live in the RUNBOOK checklist, worst-case overshoot $0 over loaded credit.
 
 ## Next Action
-Cycle 32: infra-engineer H6 cost-guardrail RUNBOOK checklist (AD-59) with architect refresh; security-engineer H7 (threat-model wording fixes from cycle 30, proxy_headers decision); backend-engineer adds a Scheduler.close() unit test and the onboarding.md queue_wait_timeout restart note if capacity allows (max 3 agents); qa-reviewer gates. Then H9 and Release-ready check.
+Cycle 33: infra-engineer small RUNBOOK edits (section 13 upgrade wording vs step 2 idle-reclaim; after a cap raise no stage emails up to the highest reached stage, R38); backend-engineer Scheduler.close() unit test and onboarding.md queue_wait_timeout restart note; qa-reviewer gates. Then H9 (docs completeness, PRD coverage) and the Release-ready check by the PM.
 
 ## Team State
-Harden: H1-H5 and H8 done; H6, H7, H9 pending. Gate PASS on cycle 31. No blockers, no disputes. Docker reachable.
+Harden: H1-H8 done; H9 pending, plus two small RUNBOOK edits. Gate PASS on cycle 32. No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-13: done | Harden: H1-H5, H8 done; H6, H7, H9 pending
-Last quality gate: PASS (cycle 31, 520 passed, 3 load passed, ruff clean, smoke OK, leanness 12/12)
+Build status: steps 1-13: done | Harden: H1-H8 done; H9 pending
+Last quality gate: PASS (cycle 32, 521 passed, 3 load passed, ruff clean, smoke OK, leanness 12/12)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -84,13 +84,13 @@ Last quality gate: PASS (cycle 31, 520 passed, 3 load passed, ruff clean, smoke 
 - AD-56 (c29, proposed): for NFR-10 a client connection error on a hard crash counts as the retriable error; a normal SIGTERM shutdown gives queued requests an explicit retriable error. H5.
 - AD-57 (c29, proposed): FR-4 verified with OpenAI-shaped requests via httpx only, no OpenAI client library.
 - AD-58 (c29): ruff format adopted and run once; gate checks it. Files: src/, tests/, ADR-0005 note.
-- AD-59 (c29, proposed): cost guardrails are a RUNBOOK checklist, not IaC. H6.
+- AD-59 (c29, implemented c32): cost guardrails are a RUNBOOK checklist, not IaC. H6.
 - AD-60 (c30): R17 two-part mitigation: output depth cap 16 (structured.py, done); H8 will refuse cyclic local $ref, $dynamicRef/$recursiveRef and more than 8 $ref per schema as unsupported_feature. Recursive schemas become unsupported.
 - AD-61 (c30): `slow` pytest marker; default run skips the 20 s sustained load test, `-m load` runs it. pyproject.toml.
 - AD-62 (c30): token reservations persisted at admission stay counted after SIGKILL (fail closed, bounded by in-flight requests); no boot reconcile in M1.
 - AD-56 (c30, now implemented): SIGTERM fails queued requests with 503 queue_wait_timeout retry-after 30; a distinct code is optional. scheduler.py, __main__.py.
 - AD-63 (c31): `$ref` that is not a JSON pointer (for example `#name` anchors) is also refused as unsupported_feature, because the cycle check cannot follow it. structured.py.
-- AD-64 (c31): uvicorn proxy_headers left at default (trusts 127.0.0.1 only); proxy_headers=False skipped to avoid breaking a loopback TLS or proxy setup. Security to revisit at H7.
+- AD-64 (c32, supersedes c31): uvicorn proxy_headers=False set; gateway terminates TLS directly, no proxy in front. __main__.py, tests/unit/test_main_config.py.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

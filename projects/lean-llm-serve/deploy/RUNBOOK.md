@@ -22,7 +22,7 @@ Files used:
 | RunPod A5000 Secure Cloud, $0.27/h (checked 2026-11-20) | $0 | about $12 |
 | **Total** | **about $1.75** | **about $14** |
 
-Hard cap: you top up RunPod prepaid credit to exactly $20 on the 1st, auto-pay off. When it reaches $0 RunPod stops pods; the gateway meter (`BUDGET_MONTHLY_USD=20`) is the second layer and emails at 70, 85 and 100 percent. Nothing else in this runbook costs money. If a step asks for a paid item (domain, static IP, load balancer, paid support), stop and ask.
+Hard cap: you top up RunPod prepaid credit to exactly $20 on the 1st, auto-pay off. When it reaches $0 RunPod stops pods; the gateway meter (`BUDGET_MONTHLY_USD=20`) is the second layer and emails at 70, 85 and 100 percent. Nothing else in this runbook costs money. If a step asks for a paid item (domain, static IP, load balancer, paid support), stop and ask. The checklist in section 13 collects every cost control in one place.
 
 ## 1. What you need on your Mac
 
@@ -242,3 +242,35 @@ Use the index (list) `Digest:` line, not a per-platform digest, so the same line
 | Unverified: account closure reports | Accepted; keep `keys export` off-box; the gateway moves by one deploy-target folder |
 | Unverified: pod id charset, data-center pinning, `cost` meaning | First-deploy checks 2 to 4 (step 8) |
 | Unverified: `stream_options.include_usage` on llama-server | First-deploy check 6 |
+
+## 13. Cost-guardrail checklist
+
+Tick each item at first deploy and re-check it every month (routine below). Sources: `docs/adr/0004-cost-control.md` (GQ-4, GQ-9, GQ-11) and `docs/design.md` sections 7.1, 7.2 and 12.
+
+**Provider side (layer 1, the real cap)**
+
+- [ ] **RunPod prepaid credit, auto-pay OFF.** Billing page: auto-pay disabled, no saved card set to charge automatically.
+- [ ] **Balance is exactly $20 after the top-up on the 1st (UTC).** The balance carries over, so top up the difference, not another $20. Never load more than the cap: the balance is the hard stop. The $1.75/month volume bills from the same balance.
+- [ ] **Low-balance email ON** (RunPod billing settings), sent to a mailbox you read.
+- [ ] **Secure Cloud only.** Volume in a Secure Cloud data center; the gateway never requests Community Cloud. If a pod in the console says Community, terminate it and stop.
+- [ ] **Oracle account Free Tier only.** Never click "Upgrade to paid". A temporary card verification hold is normal and is released by the bank. Keep the $1 budget alert from step 2.
+- [ ] **No extra paid items without approval:** domain, load balancer, reserved or static IP (use the free ephemeral address), extra block or object storage, paid support, and egress beyond the free allowance. If a step seems to need one, stop and ask.
+
+**In-service meter (layer 2, set in the gateway `.env` from step 7, never in git)**
+
+- [ ] `BUDGET_MONTHLY_USD=20`, with stages `BUDGET_WARN_PCT=70`, `BUDGET_P1_CUTOFF_PCT=85`, `BUDGET_CAP_PCT=100`. At 70% warn, at 85% invited (P1) users are refused, at 100% all generation is refused and the pod is terminated while the gateway stays up.
+- [ ] `ALERT_EMAIL_TO` is set (empty means alerts are off), with `ALERT_EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `SMTP_PASSWORD_FILE` (0400 file; no password in `.env`).
+- [ ] `lls alerts test` delivered an email (step 8, check 6), and `lls alerts status` shows no `misconfigured`.
+- [ ] `HOST_MAX_UPTIME_H=8` (the pod is terminated after 8 hours awake) and `IDLE_MINUTES=15` (terminated after 15 idle minutes). Raising either raises worst-case daily spend; change them only with a reason and re-read the cost notes.
+- [ ] **Raising the cap mid-month:** top up RunPod first, then `docker compose exec gateway lls budget set <usd>`. Order matters: a meter above the real balance only makes RunPod the one that stops you. There is no wake override at the cap; raising the cap is the only path.
+
+**Monthly verification routine (1st of the month, UTC, about 10 minutes)**
+
+1. RunPod billing: note last month's spend, top the balance up to exactly $20, confirm auto-pay is still off and the low-balance email is still on.
+2. RunPod console: no pod is running, and no pod or volume exists that you did not create (volume is 25 GB, Secure Cloud).
+3. `docker compose exec gateway lls budget show`: the new UTC month, stage cleared, cap state clear, `budget_usd` back to 20 (a mid-month `budget set` applies to that month only).
+4. `lls alerts status`: delivery healthy; run `lls alerts test` if unsure.
+5. Compare the meter's estimate for last month with the RunPod spend. A gap of more than about 10% (a rule of thumb, not a spec) means the rate or wake accounting is off: investigate before the next top-up.
+6. Oracle console: account still Free Tier, no paid resource, no charges.
+
+**Worst-case overshoot (ADR-0004).** The most you can lose in a month is the credit you loaded: $0 over it, because RunPod stops all pods at a $0 balance. A gateway crash with the pod up burns at most the remaining credit (and the 8-hour limit applies if the gateway is alive). Oracle is $0 while the account stays Free Tier. The PRD tolerance is 10% ($22); this design uses none of it. The one exposure is the volume: left at a $0 balance it may eventually be terminated, so keep the monthly top-up.

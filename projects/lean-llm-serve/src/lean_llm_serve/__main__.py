@@ -57,6 +57,8 @@ def main() -> int:
         timeout_keep_alive=5,
         limit_concurrency=64,
         access_log=False,
+        # guard.py keys the throttle on the socket peer: never let X-Forwarded-For (or FORWARDED_ALLOW_IPS) rewrite it (AD-64).
+        proxy_headers=False,
         log_level=settings.log_level,
         # The live context is reloaded in place by the watcher, so renewals need no restart.
         ssl_context_factory=(lambda _cfg, _default: reloader.context) if reloader else None,
