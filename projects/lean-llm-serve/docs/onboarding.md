@@ -58,7 +58,7 @@ Errors come back as JSON with a `code` and, where it makes sense, a retry hint i
 |---|---|---|
 | `503 model_warming` | The GPU is asleep (it shuts down when idle to save money) or still starting. Your request woke it. A cold start takes up to about 5 minutes. | Wait for `retry_after_s` and try again. Do not send many retries; a second request while it is starting does not make it faster. |
 | `429 queue_full` | Too many invited requests are waiting. | Retry after the hint. |
-| `503 queue_wait_timeout` | You waited more than 120 seconds in line. | Retry after the hint. |
+| `503 queue_wait_timeout` | You waited more than 120 seconds in line. It is also returned (with `retry_after_s` 30) if the service restarts while you wait. | Retry after the hint; a restart is quick. |
 | `429 rate_limit_exceeded` | Over your requests-per-minute limit, or a daily wake limit. If the message says `p1_wakes`, your key has already woken the GPU twice today. If it says `p1_awake`, the shared daily GPU time for invited users is used up. | Wait for the hint. The daily limits reset at 00:00 UTC. |
 | `429 quota_exceeded` | Your daily token quota would be exceeded. | Wait until 00:00 UTC, or ask the operator for more. |
 | `429 budget_cap_reached` | The service's monthly GPU budget is used up (or has reached the point where invited users are paused). | Try again next month (the hint is the start of the next UTC month), or ask the operator. |

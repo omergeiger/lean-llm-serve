@@ -253,7 +253,7 @@ Tick each item at first deploy and re-check it every month (routine below). Sour
 - [ ] **Balance is exactly $20 after the top-up on the 1st (UTC).** The balance carries over, so top up the difference, not another $20. Never load more than the cap: the balance is the hard stop. The $1.75/month volume bills from the same balance.
 - [ ] **Low-balance email ON** (RunPod billing settings), sent to a mailbox you read.
 - [ ] **Secure Cloud only.** Volume in a Secure Cloud data center; the gateway never requests Community Cloud. If a pod in the console says Community, terminate it and stop.
-- [ ] **Oracle account Free Tier only.** Never click "Upgrade to paid". A temporary card verification hold is normal and is released by the bank. Keep the $1 budget alert from step 2.
+- [ ] **Oracle account Free Tier only.** Do not upgrade to paid except as the step 2 idle-reclaim remedy (Pay As You Go with the $1 budget alert; Always Free resources stay unbilled). A temporary card verification hold is normal and is released by the bank. Keep the $1 budget alert from step 2.
 - [ ] **No extra paid items without approval:** domain, load balancer, reserved or static IP (use the free ephemeral address), extra block or object storage, paid support, and egress beyond the free allowance. If a step seems to need one, stop and ask.
 
 **In-service meter (layer 2, set in the gateway `.env` from step 7, never in git)**
@@ -262,7 +262,7 @@ Tick each item at first deploy and re-check it every month (routine below). Sour
 - [ ] `ALERT_EMAIL_TO` is set (empty means alerts are off), with `ALERT_EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `SMTP_PASSWORD_FILE` (0400 file; no password in `.env`).
 - [ ] `lls alerts test` delivered an email (step 8, check 6), and `lls alerts status` shows no `misconfigured`.
 - [ ] `HOST_MAX_UPTIME_H=8` (the pod is terminated after 8 hours awake) and `IDLE_MINUTES=15` (terminated after 15 idle minutes). Raising either raises worst-case daily spend; change them only with a reason and re-read the cost notes.
-- [ ] **Raising the cap mid-month:** top up RunPod first, then `docker compose exec gateway lls budget set <usd>`. Order matters: a meter above the real balance only makes RunPod the one that stops you. There is no wake override at the cap; raising the cap is the only path.
+- [ ] **Raising the cap mid-month:** top up RunPod first, then `docker compose exec gateway lls budget set <usd>`. Order matters: a meter above the real balance only makes RunPod the one that stops you. There is no wake override at the cap; raising the cap is the only path. After a raise, no stage email is sent for any stage up to the highest one already reached this month (R38, see `docs/threat-model.md`); enforcement is unaffected, so check `lls budget show` and `/readyz` `budget_warn` yourself for the rest of the month.
 
 **Monthly verification routine (1st of the month, UTC, about 10 minutes)**
 

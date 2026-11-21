@@ -311,3 +311,28 @@ def test_close_fails_queued_with_retry_after_refuses_new_and_leaves_running():
         assert sched.stats()["running"] == 0
 
     asyncio.run(go())
+
+
+def test_close_fails_both_tiers_with_503_retry_after_30_and_leaks_no_tasks():
+    """AD-56: every queued request, P0 and P1, gets the explicit retriable 503 queue_wait_timeout, retry-after 30."""
+
+    async def go():
+        s, clock = sched(slots=1, p1_max_slots=1)
+        running = await s.submit("run", p0("held"))
+        queued = [start(s, p0("a")), start(s, p1("b")), start(s, p1("c"))]
+        await settle(clock)
+        assert s.stats()["queued_p0"] == 1 and s.stats()["queued_p1"] == 2
+        assert s.close() == 3
+        results = await asyncio.gather(*queued, return_exceptions=True)
+        for err in results:
+            assert isinstance(err, ApiError)
+            assert (err.code, err.status, err.retry_after_s) == ("queue_wait_timeout", 503, 30)
+            assert err.headers()["Retry-After"] == "30"
+        await settle(clock)
+        leaked = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+        assert leaked == []  # expiry timers are cancelled, no submit task left behind
+        assert s.stats() == {"running": 1, "running_p1": 0, "queued_p0": 0, "queued_p1": 0}
+        assert s.close() == 0  # idempotent
+        running.release()
+
+    run(go())

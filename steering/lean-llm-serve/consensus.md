@@ -1,31 +1,31 @@
 ## Last Updated
-2026-11-21T05:58:44Z
+2026-11-21T06:02:47Z
 
 ## Current Phase
-Harden
+Release-ready
 
 ## What We Did This Cycle
-- Infra-engineer H6: cost-guardrail checklist added as RUNBOOK section 13 (AD-59).
-- Security-engineer H7: threat-model.md fixes (R17, H3-2, H3-8, R39, T18, R4, T16, new section 15); proxy_headers=False set in __main__.py with tests/unit/test_main_config.py (AD-64 resolved).
-- QA-reviewer gate: `.venv/bin/pytest -q` -> 521 passed, 1 deselected in 13.35s; `-m load` -> 3 passed, 519 deselected in 22.96s; ruff check clean; ruff format --check 104 files formatted; `bash tests/smoke.sh` -> smoke OK; no leftover processes. Items 1-11 PASS, leanness 12/12, ADVANCE.
-- Backend Scheduler.close() test and onboarding restart note not done (3-agent cap).
-- Token-shape scan: clean, no redactions.
+- Infra-engineer: RUNBOOK section 13 upgrade wording aligned with step 2 idle-reclaim; added R38 note (no stage emails after a cap raise up to the highest stage reached).
+- Backend-engineer: Scheduler.close() unit test added (503 queue_wait_timeout, retry-after 30, no leaked tasks); onboarding.md restart note added. src/ unchanged.
+- QA-reviewer gate: `.venv/bin/python -m pytest -q` -> 522 passed, 1 deselected in 13.29s; `-m load` -> 3 passed, 520 deselected in 22.96s; ruff check clean; ruff format --check 104 files formatted; `bash tests/smoke.sh` -> smoke OK; no leftover processes. Items 1-11 PASS, leanness 10/12, H9 docs and PRD coverage done: ADVANCE to Release-ready.
+- Phase advanced Harden -> Release-ready.
+- Token-shape scan: clean (QA scan), no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- proxy_headers=False: no proxy fronts uvicorn and the throttle keys on peer address; a future proxy needs a new ADR (AD-64 final).
-- Cost guardrails live in the RUNBOOK checklist, worst-case overshoot $0 over loaded credit.
+- Harden complete; Release-ready entered on QA PASS and ADVANCE (O3: no approval needed).
+- docs/traceability.md has three stale rows (NFR-5, NFR-10, FR-18 are now tested); docs-writer fixes them before release.
 
 ## Next Action
-Cycle 33: infra-engineer small RUNBOOK edits (section 13 upgrade wording vs step 2 idle-reclaim; after a cap raise no stage emails up to the highest reached stage, R38); backend-engineer Scheduler.close() unit test and onboarding.md queue_wait_timeout restart note; qa-reviewer gates. Then H9 (docs completeness, PRD coverage) and the Release-ready check by the PM.
+Cycle 34 (Release-ready): docs-writer fixes the three traceability rows and does the final README/operator-guide/onboarding review; product-manager checks delivered work against PRD v4 (incl. FR-33 erratum handling per option a); qa-reviewer confirms. If all pass, write `## Loop Signal: done`.
 
 ## Team State
-Harden: H1-H8 done; H9 pending, plus two small RUNBOOK edits. Gate PASS on cycle 32. No blockers, no disputes. Docker reachable.
+Release-ready: entered. Gate PASS on cycle 33. No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-13: done | Harden: H1-H8 done; H9 pending
-Last quality gate: PASS (cycle 32, 521 passed, 3 load passed, ruff clean, smoke OK, leanness 12/12)
+Build status: steps 1-13: done | Harden: H1-H9 done
+Last quality gate: PASS (cycle 33, 522 passed, 3 load passed, ruff clean, smoke OK, leanness 10/12)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
