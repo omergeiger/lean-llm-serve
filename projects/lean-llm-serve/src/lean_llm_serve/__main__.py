@@ -8,13 +8,31 @@ from __future__ import annotations
 
 import logging
 import os
+import socket
 import sys
 
 import uvicorn
 
 from .app import admin_socket_path, create_app
 from .config import ConfigError, load_settings
+from .scheduler import Scheduler
 from .tlsreload import TLSError, build_reloader
+
+
+class _Server(uvicorn.Server):
+    """On SIGTERM, fail queued requests with a retriable error at once (AD-56).
+
+    uvicorn waits for open connections before it runs the lifespan shutdown, so a queued request would
+    otherwise keep the process up until it got a slot. Running requests drain as before.
+    """
+
+    scheduler: Scheduler | None = None
+
+    async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        if self.scheduler is not None:
+            failed = self.scheduler.close()
+            logging.getLogger("lean_llm_serve").info("shutdown_queue_failed count=%d", failed)
+        await super().shutdown(sockets)
 
 
 def main() -> int:
@@ -45,7 +63,9 @@ def main() -> int:
     )
     if reloader:
         reloader.start_watcher()
-    uvicorn.Server(config).run()
+    server = _Server(config)
+    server.scheduler = app.state.scheduler
+    server.run()
     return 0
 
 

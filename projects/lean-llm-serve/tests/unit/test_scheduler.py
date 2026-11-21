@@ -290,3 +290,24 @@ def test_fr18_p0_burst_never_interrupts_running_requests():
         assert s.stats() == {"running": 0, "running_p1": 0, "queued_p0": 0, "queued_p1": 0}
 
     run(go())
+
+
+def test_close_fails_queued_with_retry_after_refuses_new_and_leaves_running():
+    """AD-56: shutdown fails queued requests with a retriable error; running requests keep their slot."""
+
+    async def go():
+        sched = Scheduler(SchedulerConfig(slots=1, p1_max_slots=1), FakeClock())
+        running = await sched.submit("run", Identity(key_id="a", tier="P0", name="a"))
+        queued = asyncio.ensure_future(sched.submit("wait", Identity(key_id="b", tier="P0", name="b")))
+        await asyncio.sleep(0)
+        assert sched.close() == 1
+        with pytest.raises(ApiError) as ei:
+            await queued
+        assert ei.value.code == "queue_wait_timeout" and ei.value.retry_after_s >= 5
+        with pytest.raises(ApiError):  # new arrivals are refused too
+            await sched.submit("late", Identity(key_id="c", tier="P1", name="c"))
+        assert sched.stats() == {"running": 1, "running_p1": 0, "queued_p0": 0, "queued_p1": 0}
+        running.release()
+        assert sched.stats()["running"] == 0
+
+    asyncio.run(go())

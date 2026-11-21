@@ -28,6 +28,7 @@ from .clock import Clock
 from .errors import ApiError
 
 log = logging.getLogger("lean_llm_serve.scheduler")
+SHUTDOWN_RETRY_AFTER_S = 30  # a restart is quick; clients retry after this
 
 
 @dataclass(frozen=True)
@@ -102,15 +103,20 @@ class Scheduler:
         self._running_p1 = 0
         self._running_p1_keys: Counter[str] = Counter()
         self._avg_gen_s = float(config.avg_gen_s_default)
+        self._closing = 0  # retry-after seconds once close() ran; 0 = open
 
     # -- public ------------------------------------------------------------------------
 
     async def submit(self, job: Any, identity: Identity, session_id: str | None = None) -> Lease:
         """Wait for a slot. Raises ApiError queue_full or queue_wait_timeout; cancel-safe."""
         cfg, tier = self.config, identity.tier
+        if self._closing:
+            raise self._shutdown_error()
         if self.gate is not None:
             await self.gate.admit(tier, cfg.p0_max_wait_s if tier == "P0" else 0, identity.key_id)
         loop = asyncio.get_running_loop()
+        if self._closing:  # closed while parked at the gate
+            raise self._shutdown_error()
         waiter = _Waiter(job, identity, session_id, self.clock.now(), loop.create_future())
         queue = self._queues[tier]
         queue.append(waiter)
@@ -134,6 +140,25 @@ class Scheduler:
         finally:
             if waiter.timer:
                 waiter.timer.cancel()
+
+    def close(self, retry_after_s: int = SHUTDOWN_RETRY_AFTER_S) -> int:
+        """Shutdown (SIGTERM, AD-56): fail every queued request with a retriable error and refuse new ones.
+
+        Running requests keep their slots and drain. Returns how many queued requests were failed.
+        """
+        self._closing = retry_after_s
+        failed = 0
+        for queue in self._queues.values():
+            while queue:
+                w = queue.popleft()
+                if not w.future.done():
+                    w.future.set_exception(self._shutdown_error())
+                    failed += 1
+        return failed
+
+    def _shutdown_error(self) -> ApiError:
+        # Reuses queue_wait_timeout (503 + Retry-After): clients already retry it; no new public error code (AD-56).
+        return ApiError("queue_wait_timeout", "the service is restarting; retry shortly", retry_after_s=self._closing)
 
     def stats(self) -> dict[str, int]:
         return {

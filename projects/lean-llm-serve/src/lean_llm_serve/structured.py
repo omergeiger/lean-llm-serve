@@ -78,7 +78,36 @@ def reject_regex_keywords(schema: Any, _depth: int = 0, _strict: bool | None = N
             reject_regex_keywords(value, _depth + 1, _strict)
 
 
+MAX_OUTPUT_DEPTH = 16  # R17: nesting of model output accepted for validation (AD-60)
+
+
+def _too_deep(text: str, limit: int = MAX_OUTPUT_DEPTH) -> bool:
+    """True if brackets nest deeper than `limit` outside strings. Iterative, no recursion limit to trip."""
+    depth, in_str, esc = 0, False, False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif ch in "]}":
+            depth -= 1
+    return False
+
+
 def validate_output(text: str, schema: dict[str, Any]) -> None:
+    # Before json.loads and the schema walk (R17): deep output made json.loads raise RecursionError (a 500) and
+    # multiplies the cost of recursive or duplicated schema branches on the event loop.
+    if _too_deep(text):
+        raise ApiError("structured_output_failed", "model output was nested too deeply")
     try:
         value = json.loads(text)
     except ValueError:

@@ -77,3 +77,38 @@ def test_ref_into_data_cannot_smuggle_a_pattern(schema):
 
 def test_ref_without_data_keywords_is_still_fine():
     reject_regex_keywords({"$defs": {"s": {"type": "string"}}, "properties": {"a": {"$ref": "#/$defs/s"}}})
+
+
+# -- R17 (AD-60): output nesting cap before json.loads and the schema walk ----------------------------
+
+
+def test_output_nested_deeper_than_16_is_structured_output_failed_not_a_500():
+    from lean_llm_serve.structured import validate_output
+
+    schema = {"$defs": {"n": {"type": "array", "items": {"$ref": "#/$defs/n"}}}, "$ref": "#/$defs/n"}
+    validate_output("[" * 16 + "]" * 16, schema)  # exactly 16 deep is accepted
+    for depth in (17, 5000, 200_000):  # 200000 made json.loads raise RecursionError before the cap
+        with pytest.raises(ApiError) as e:
+            validate_output("[" * depth + "]" * depth, schema)
+        assert e.value.code == "structured_output_failed"
+
+
+def test_depth_cap_ignores_brackets_inside_strings_and_escapes():
+    from lean_llm_serve.structured import validate_output
+
+    text = '{"a": "' + "[" * 100 + '\\" ' + "{" * 100 + '"}'
+    validate_output(text, {"type": "object"})
+
+
+def test_depth_cap_bounds_an_anyof_blowup_input():
+    from lean_llm_serve.structured import validate_output
+
+    branch = {"$ref": "#/$defs/n"}
+    schema = {
+        "$defs": {"n": {"anyOf": [{"type": "integer"}, {"type": "array", "items": {"anyOf": [branch, branch]}}]}},
+        "$ref": "#/$defs/n",
+    }
+    t0 = time.monotonic()
+    with pytest.raises(ApiError):
+        validate_output("[" * 40 + '"x"' + "]" * 40, schema)  # unbounded this takes hours (2.5x per level)
+    assert time.monotonic() - t0 < 1

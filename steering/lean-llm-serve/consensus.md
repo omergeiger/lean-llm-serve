@@ -1,30 +1,31 @@
 ## Last Updated
-2026-11-21T05:35:55Z
+2026-11-21T05:41:23Z
 
 ## Current Phase
 Harden
 
 ## What We Did This Cycle
-- Harden cycle A (part 1). Architect: Harden plan added as build-plan.md section 10 (H1-H9 over three cycles). Backend-engineer: H1 `ruff format` run once (formatting only, AST-identical), ADR-0005 note; H2 FR-18 non-preemption test and tests/unit/test_repo_hygiene.py (FR-30, NFR-13).
-- QA-reviewer gate: `.venv/bin/python -m pytest -q` -> 505 passed in 4.63s; `ruff check .` -> All checks passed!; `ruff format --check .` -> 99 files already formatted; `bash tests/smoke.sh` -> smoke OK, no leftover processes; token scan clean; 11/11 PASS; leanness 10/10. ADVANCE.
-- Security-engineer (H3) not run: the 3-agent cap was reached (architect, backend, qa); moved to next cycle. Token-shape scan: clean, no redactions.
+- Harden cycle B (part 1). Security-engineer H3: threat-model.md section 14, R17 decided (AD-60), output nesting cap 16 added with tests, new residuals R38/R39, wording fixes listed for H7.
+- Backend-engineer H4/H5: tests/load (priority load, sustained load via `-m load`), tests/integration/test_crash_recovery.py, Scheduler.close() and SIGTERM handling in __main__.py (AD-56 implemented).
+- QA-reviewer gate: `.venv/bin/python -m pytest -q` -> 512 passed, 1 deselected in 13.65s; `-m load` -> 3 passed in 23.12s; ruff check and format clean (102 files); smoke OK; no leftover processes; token scan clean. 10/11 PASS, leanness 12/12. Item 7 (docs in sync) FAIL: api.md and operator-guide.md lack SIGTERM behavior and the nesting cap. HOLD (docs only).
+- Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Harden proceeds in three cycles (A: H1-H3, B: H4-H6+H8, C: H7+H9 exit gate); H3 security review slipped into the next cycle.
-- ruff format adopted; the gate now checks `ruff format --check` too (AD-58).
-- NFR-3 and NFR-4 stay unmeasured until the human runs RUNBOOK step 8 on RunPod.
+- R17 mitigation in two parts (AD-60): depth cap done; schema ref bound goes to H8.
+- Slow sustained load test excluded from the default suite via `slow` marker (AD-61).
+- Docs gap from this cycle is fixed first next cycle, before the gate is re-run.
 
 ## Next Action
-Cycle 30: security-engineer does H3 (threat-model.md, S23/S25 and third-party GPU disclosure wording, R17 decision); backend-engineer does H4 load tests (tests/load/, LLS_LOAD_SECONDS default 20 s) and H5 crash recovery test; qa-reviewer gates. Then H6 cost guardrails checklist, H8, H7, H9.
+Cycle 31: docs-writer fixes the gate item 7 gap (SIGTERM behavior, nesting cap, S23/S25 and GQ-12 wording, `pytest -m load`), backend-engineer does H8 (AD-60 part 2, optional proxy_headers=False) and H6 cost-guardrail RUNBOOK checklist with infra-engineer if capacity allows (max 3 agents), qa-reviewer gates. Then H7, H9.
 
 ## Team State
-Harden A partly done (H1, H2 done; H3 pending). Gate passed cycle 29. Format changes are in the working tree until the loop commits. No blockers, no disputes. Docker reachable.
+Harden: H1-H5 done, H3 done. Gate HOLD on docs only. No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
-Build status: steps 1-13: done | Harden: H1, H2 done; H3-H9 pending
-Last quality gate: PASS (cycle 29, 505 passed, ruff check and format clean, smoke OK, 11/11 items, leanness 10/10)
+Build status: steps 1-13: done | Harden: H1-H5 done; H6-H9 pending
+Last quality gate: HOLD (cycle 30, 512 passed, ruff clean, smoke OK; item 7 docs in sync failing)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -84,6 +85,10 @@ Last quality gate: PASS (cycle 29, 505 passed, ruff check and format clean, smok
 - AD-57 (c29, proposed): FR-4 verified with OpenAI-shaped requests via httpx only, no OpenAI client library.
 - AD-58 (c29): ruff format adopted and run once; gate checks it. Files: src/, tests/, ADR-0005 note.
 - AD-59 (c29, proposed): cost guardrails are a RUNBOOK checklist, not IaC. H6.
+- AD-60 (c30): R17 two-part mitigation: output depth cap 16 (structured.py, done); H8 will refuse cyclic local $ref, $dynamicRef/$recursiveRef and more than 8 $ref per schema as unsupported_feature. Recursive schemas become unsupported.
+- AD-61 (c30): `slow` pytest marker; default run skips the 20 s sustained load test, `-m load` runs it. pyproject.toml.
+- AD-62 (c30): token reservations persisted at admission stay counted after SIGKILL (fail closed, bounded by in-flight requests); no boot reconcile in M1.
+- AD-56 (c30, now implemented): SIGTERM fails queued requests with 503 queue_wait_timeout retry-after 30; a distinct code is optional. scheduler.py, __main__.py.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions

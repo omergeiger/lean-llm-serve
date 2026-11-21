@@ -19,7 +19,11 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-markers = ["load: load tests, run by qa"]
+addopts = "-m 'not slow'"  # the default run skips slow tests; `pytest -m load` (or -m slow) runs them
+markers = [
+    "load: load tests, run by qa (`pytest -m load`)",
+    "slow: takes more than a few seconds (LLS_LOAD_SECONDS sets the sustained load duration)",
+]
 
 [tool.ruff]
 line-length = 130
