@@ -15,16 +15,6 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 <!-- One-off instructions, numbered O1, O2, ...; supersede consensus Next Action. Remove when satisfied. -->
 
-O4. Recover cycle 12. Cycle 12 hit my usage limit mid-cycle, after the backend-engineer, security-engineer and qa-reviewer had run, so its consensus update was lost. Its partial build step 5 work (wake limits, the `wakes` table, `wakes.py`, lifecycle and scheduler changes, `test_wake_limits.py` and related tests) is in the tree from commit 0c0de23 (labeled "pre-cycle 13: capture human edits", but it is agent work, not mine). In the next cycle: verify that work against build-plan.md step 5 and the review notes, run the full test suite, finish step 5, record it in consensus.md (including any assumed decisions made in cycle 12 that you can find in the code or by-product docs), and then continue the plan. Remove nothing that passes review. I will delete O4 later.
-
-O3. Unattended run (from 2026-11-21 until I remove this). I am away and cannot answer questions; the loop runs continuous cycles until my usage allowance runs out. Keep the team moving:
-  - Within the approved PRD v4 and the accepted ADRs, decide yourselves: choose the option most consistent with the ADRs, design.md and the PRD, record it in consensus.md under `## Assumed Decisions - pending human review` (decision, reason, cycle, where it is implemented), and keep going. I review that list when I return.
-  - Use `## Loop Signal: block` only as a last resort: for a true gate matter (a PRD scope change, or superseding an accepted ADR) or a D10 action not pre-approved below, and only when no other planned work can proceed. Otherwise add the Open Question and continue with unaffected work.
-  - Disputes: record them per AP4 as escalated Open Questions, take the owner's position provisionally for unaffected work, and continue.
-  - If Docker is unavailable, continue with work that does not need it (code, unit tests with the mock engine, docs) and note it.
-  - Phase advances (Build, Harden, Release-ready) follow the PROMPT rules and need no approval from me. Nothing is deployed to any cloud (D1). End with `## Loop Signal: done` when M1 is release-ready; never start M2.
-
-
 ## Answers
 
 <!-- Responses to Open Questions from consensus.md. Gate approvals must name the exact version, e.g. "PRD v2 approved". -->
@@ -139,3 +129,8 @@ Still not allowed without me: brew, global installs, system services or daemons,
 - **AD-21 (pause after a failed wake):** confirmed: the pause (up to 300 s) applies to P0 too; operator `lls engine wake` stays exempt. P0 is not exempt.
 - AD-1 to AD-8, AD-10 to AD-20 and AD-22 to AD-24 are not yet reviewed; keep them as assumed.
 - **AD-31 (admin socket):** confirmed. `lls engine wake/sleep/status` and `lls budget set` reach the service only through the local Unix socket `DATA_DIR/admin.sock` (0600, peer-uid check per AD-40, audited, never TCP); the operator runs them over SSH on the gateway VM.
+
+### After M1 release-ready (2026-11-21)
+
+- **FR-33 (session_id):** keep PRD erratum E-1 for M1 (session_id accepted and validated, not stored). Add session_id storage to the M2 PRD revision, where it serves per-session cost roll-up (ADR-0004 M2 impact).
+- **Assumed decisions AD-1 to AD-65:** accepted for now as recorded in consensus.md. I may review them later; any change will come as a new answer.
