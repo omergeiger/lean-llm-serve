@@ -1,29 +1,28 @@
 ## Last Updated
-2026-11-21T11:09:52Z
+2026-11-21T11:12:32Z
 
 ## Current Phase
-Release-ready
+Define
 
 ## What We Did This Cycle
-- O7 step 3 (small fixes) done. Backend-engineer reworded the P0 data notice in ui/static/errors.mjs and tests/ui/errors.test.mjs only: messages and answers stored; answers the service finished are stored for N days (server-provided) even if the connection dropped; an automatic retry may store a second copy.
-- Docs-writer updated onboarding.md, design.md 15.4, threat-model.md (R43, R-S-1, D-U6-1), ui-manual-checklist.md; added PRD erratum E-3 (FR-46 clarification, no version change). AD-7 and AD-36 were checked: design.md section 4 already matches the code, no edit needed.
-- QA-reviewer gate: pytest 831 passed, 1 deselected; node UI tests 93/93; ruff check and format clean; token scan clean; only the two allowed code files changed. Smoke script not rerun (UI string and docs only; it passed in the cycle 43 rehearsal). Verdict ADVANCE.
-- Token-shape scan clean, no redactions.
-- O7 step 4 (docs/assumed-decisions-review.md) remains; "O7 complete" not yet recorded.
-- Acknowledged directives: O6, O7, D1, D3, D6, D7, D10
+- O7 step 4 done. Architect wrote docs/assumed-decisions-review.md: AD-1 to AD-80 minus human-confirmed AD-9, AD-21, AD-31, AD-66 to AD-70 (72 ADs): 62 confirm as is, 7 worth a look (AD-20, 23, 42, 48, 57, 60, 63), 3 risky (AD-29 RunPod data-center pin unverified, AD-47 cert expiry only checked by hand, AD-51 silent cron renewal, tied to OQ-C). No decision changed; security angle reviewed by the architect.
+- Token-shape scan clean over projects, auto-outputs docs and consensus; no redactions.
+- O7 complete (steps 1-4 done: deploy rehearsal, context-tuning study, small fixes, review brief; qa gate passed in cycle 44, docs-only this cycle). Open Questions OQ-A to OQ-G remain for the human; they do not block.
+- Current Phase set to Define for O8.
+- Acknowledged directives: O6, O7, O8 (starting), D1, D3, D6, D7, D10
 
 ## Key Decisions
-- The notice N comes from the server config (R-S-2); wording now matches stored-data behavior (AD-78 resolved).
-- E-3 governs FR-46 wording; old phrases in prd.md FR-46 body and threat-model history are left as the record.
+- Assumed-decision review brief is advisory only; every AD stays as recorded unless the human answers otherwise.
+- O7 is closed without a Loop Signal (done is not written under O7).
 
 ## Next Action
-O7 step 4: architect (with security-engineer for auth, keys, retention, cost decisions) writes docs/assumed-decisions-review.md covering AD-1 to the latest AD excluding those confirmed in Answers, grouped confirm as is / worth a look / risky, one line each with a recommendation; no decision changed. Then record "O7 complete" and set Next Action to O8.
+O8: product-manager writes PRD v6 (PRD v5 plus M2 scope per D9, agentic multi-turn TextAuditAI first target; reads TextAuditAI per D8; flags external paid services, credentials, closed-model APIs and cloud actions as Open Questions; proposes an M2a/M2b split as an Open Question if too large). Then one review round each from the architect and security-engineer (AP2), PM answers once, marks v6 Awaiting approval, raises Gate 1 and ends with Loop Signal: block - awaiting PRD approval. No design, no code.
 
 ## Team State
-Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
+Phase gates: Gate 1 (PRD) = approved v5 (v6 pending) | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 and M1.5 complete; O7 steps 1-3 done, 4 pending
+Build status: M1 and M1.5 complete; O7 complete
 Last quality gate: PASS (cycle 44, notice string change)
 
 ## Assumed Decisions - pending human review
