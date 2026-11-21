@@ -1,31 +1,31 @@
 ## Last Updated
-2026-11-21T06:02:47Z
+2026-11-21T06:05:47Z
 
 ## Current Phase
 Release-ready
 
 ## What We Did This Cycle
-- Infra-engineer: RUNBOOK section 13 upgrade wording aligned with step 2 idle-reclaim; added R38 note (no stage emails after a cap raise up to the highest stage reached).
-- Backend-engineer: Scheduler.close() unit test added (503 queue_wait_timeout, retry-after 30, no leaked tasks); onboarding.md restart note added. src/ unchanged.
-- QA-reviewer gate: `.venv/bin/python -m pytest -q` -> 522 passed, 1 deselected in 13.29s; `-m load` -> 3 passed, 520 deselected in 22.96s; ruff check clean; ruff format --check 104 files formatted; `bash tests/smoke.sh` -> smoke OK; no leftover processes. Items 1-11 PASS, leanness 10/12, H9 docs and PRD coverage done: ADVANCE to Release-ready.
-- Phase advanced Harden -> Release-ready.
-- Token-shape scan: clean (QA scan), no redactions.
+- Docs-writer: fixed traceability rows FR-18, NFR-5, NFR-10; final README/api/operator-guide/onboarding review found no inaccuracies.
+- Product-manager: delivery check against PRD v4 PASS; added erratum E-1 (FR-33 session_id accepted, validated, not stored in M1; no version bump).
+- Orchestrator: fixed traceability rows FR-30, NFR-2, NFR-12, NFR-13 and the design.md section 12 session_id note.
+- QA-reviewer final gate: `.venv/bin/python -m pytest -q` -> 522 passed, 1 deselected in 13.69s; `-m load` -> 3 passed, 520 deselected in 23.24s; ruff check clean; ruff format --check 104 files formatted; `bash tests/smoke.sh` -> smoke OK; Docker build and import OK; no leftover processes. PASS.
+- Token-shape scan: clean, no redactions.
 - Acknowledged directives: O4, O3, D1, D2, D3, D6, D7, D10
 
 ## Key Decisions
-- Harden complete; Release-ready entered on QA PASS and ADVANCE (O3: no approval needed).
-- docs/traceability.md has three stale rows (NFR-5, NFR-10, FR-18 are now tested); docs-writer fixes them before release.
+- Release-ready checks pass; M1 is complete. Live-deploy checks (NFR-3, NFR-4, NFR-6 timing, NFR-7, SM-1, SM-2, SM-4 to SM-6) are human runbook steps.
+- FR-33 handled by option (a): PRD erratum E-1, no scope change.
 
 ## Next Action
-Cycle 34 (Release-ready): docs-writer fixes the three traceability rows and does the final README/operator-guide/onboarding review; product-manager checks delivered work against PRD v4 (incl. FR-33 erratum handling per option a); qa-reviewer confirms. If all pass, write `## Loop Signal: done`.
+None for the loop: M1 is release-ready. Human deploys from deploy/RUNBOOK.md and reviews Assumed Decisions. M2 is not started.
 
 ## Team State
-Release-ready: entered. Gate PASS on cycle 33. No blockers, no disputes. Docker reachable.
+Release-ready: all checks pass (cycle 34). No blockers, no disputes. Docker reachable.
 Phase gates: Gate 1 (PRD) = approved v4 | Gate 2 (Design) = approved
 Review ledger: PRD v4 (Approved v4) | review round 0/1 | disputes: none
 ADR status: ADR-0001 serving-stack = Accepted, ADR-0002 queue-scheduling = Accepted, ADR-0003 auth = Accepted, ADR-0004 cost-control = Accepted, ADR-0005 language-stack = Accepted, ADR-0006 api-shape-streaming = Accepted, ADR-0007 tiers-retention = Accepted
 Build status: steps 1-13: done | Harden: H1-H9 done
-Last quality gate: PASS (cycle 33, 522 passed, 3 load passed, ruff clean, smoke OK, leanness 10/12)
+Last quality gate: PASS (cycle 34, 522 passed, 3 load passed, ruff clean, smoke OK, leanness 10/12)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -91,7 +91,10 @@ Last quality gate: PASS (cycle 33, 522 passed, 3 load passed, ruff clean, smoke 
 - AD-56 (c30, now implemented): SIGTERM fails queued requests with 503 queue_wait_timeout retry-after 30; a distinct code is optional. scheduler.py, __main__.py.
 - AD-63 (c31): `$ref` that is not a JSON pointer (for example `#name` anchors) is also refused as unsupported_feature, because the cycle check cannot follow it. structured.py.
 - AD-64 (c32, supersedes c31): uvicorn proxy_headers=False set; gateway terminates TLS directly, no proxy in front. __main__.py, tests/unit/test_main_config.py.
+- AD-65 (c34): FR-33 PRD erratum E-1 recorded (session_id not stored in M1); human to confirm or request v5. prd.md section 16.
 (Confirmed by human 2026-11-21: AD-9 and AD-21; they are no longer pending.)
 
 ## Open Questions
-- FR-33 erratum (non-blocking): PRD says session_id is recorded in request metadata; code does not store it (SM-7). Options: (a) PRD erratum "accepted, validated, not stored in M1" (recommended); (b) store it with a migration plus security sign-off. Work continues on (a) meanwhile.
+- FR-33 erratum (non-blocking): erratum E-1 added to PRD (session_id accepted, validated, not stored in M1). Options: (a) keep E-1 (recommended); (b) store it via PRD v5 plus security sign-off.
+
+## Loop Signal: done

@@ -274,7 +274,7 @@ Superseded as the order of work by [build-plan.md](build-plan.md) (cycle 9; as o
 | Extension point | Enables in M2 |
 |---|---|
 | `scheduler.submit(job, identity, session_id)` plain async call | In-process agent runtime on the always-on gateway shares tier, queue, budget, usage |
-| `session_id` on every `requests` row | Usage per agent loop |
+| `session_id` on every `requests` row (M2 direction only; not stored in M1, see PRD erratum E-1) | Usage per agent loop |
 | One feature gate rejecting `tools`, `tool_choice`, `role: tool` | Flip the gate; `--jinja` on; Qwen3-30B-A3B-2507 is tool-call trained, 262k context |
 | `Engine` and `EngineHost` interfaces | Bigger GPU or another provider by config |
 | `alerts.Sender` interface | Other notifications (for example agent-loop failures) reuse it |

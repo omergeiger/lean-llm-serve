@@ -25,7 +25,7 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 | FR-15 | Queue depth and wait per tier | `tests/unit/test_scheduler.py`, `tests/integration/test_scheduling_api.py` | tested |
 | FR-16 | Client disconnect frees capacity | `tests/integration/test_scheduling_api.py`, `tests/integration/test_stream_drop.py` | tested |
 | FR-17 | Total time limit, client may only shorten | `tests/integration/test_chat_api.py`, `tests/integration/test_scheduling_api.py` | tested |
-| FR-18 | No preemption of running requests | `tests/unit/test_scheduler.py` (`test_reserved_slot_p1_capped_and_p0_starts_at_once`: P0 starts without disturbing running P1) | untested: no test asserts non-preemption directly; the scheduler has no code path that cancels a running request |
+| FR-18 | No preemption of running requests | `tests/unit/test_scheduler.py` (`test_fr18_p0_burst_never_interrupts_running_requests`; `test_close_fails_queued_with_retry_after_refuses_new_and_leaves_running`) | tested |
 | FR-19 | Tiers in configuration, P0 and P1 only | `tests/unit/test_config.py`, `tests/unit/test_retention.py` | untested: tiers are a fixed P0/P1 pair with per-tier settings; no test adds a third tier (reserved for later) |
 | FR-20 | Per-key usage records that survive restart | `tests/integration/test_usage_api.py`, `tests/unit/test_store.py` | tested |
 | FR-21 | Quotas, P1 wake limits, GPU-seconds | `tests/unit/test_limits.py`, `tests/integration/test_limits_api.py`, `tests/unit/test_wake_limits.py`, `tests/integration/test_warming_api.py` | tested |
@@ -37,10 +37,10 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 | FR-27 | Idle shutdown, maximum awake time, wake on demand | `tests/unit/test_host_lifecycle.py`, `tests/unit/test_wake_limits.py`; real pod in RUNBOOK section 8 first-wake checks | tested (mock host); runbook check (real provider) |
 | FR-28 | All configuration in env, listed in `.env.example` | `tests/unit/test_config.py` (`test_env_example_lists_every_config_key_with_no_values`) | tested |
 | FR-29 | Runs and tests on a GPU-less Mac with the mock engine | the whole `tests/` tree, `tests/smoke.sh` | tested |
-| FR-30 | Weights never in the repo; cache path configurable | `.gitignore` (`*.gguf`), default in `.env.example` | untested: no test checks the cache default or scans the repository for weight files |
+| FR-30 | Weights never in the repo; cache path configurable | `.gitignore` (`*.gguf`), default in `.env.example` | tested (`tests/unit/test_repo_hygiene.py`: no weight files in the tree, model cache outside the repo) |
 | FR-31 | Packaging and human-run runbook | `deploy/Dockerfile`, `deploy/compose.yaml`, `deploy/targets/`, `deploy/RUNBOOK.md` | runbook check (artifacts are written, never applied; not built or run by tests) |
 | FR-32 | User-facing docs | `docs/api.md`, `docs/operator-guide.md`, `docs/onboarding.md` | untested: documents; checked by review against `src/` |
-| FR-33 | Tool fields rejected; `session_id` accepted | `tests/integration/test_limits_api.py` (`test_m2_fields_session_id_charset_and_n`) | tested (rejection and charset); see gap: `session_id` is accepted but not recorded in request metadata |
+| FR-33 | Tool fields rejected; `session_id` accepted | `tests/integration/test_limits_api.py` (`test_m2_fields_session_id_charset_and_n`) | tested (rejection and charset); `session_id` accepted, validated, not stored in M1 (PRD erratum E-1) |
 | FR-34 | Budget emails per stage, retried, never blocking | `tests/unit/test_alerts.py`; real SMTP path in RUNBOOK section 8 step 6 (`lls alerts test`) | tested (mock sender and local stub); runbook check (real SMTP) |
 
 ## Non-functional requirements
@@ -48,18 +48,18 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 | ID | Short name | Verified by | Status |
 |---|---|---|---|
 | NFR-1 | Overhead at most 50 ms p95 at 20 concurrent | `tests/load/test_overhead.py` | tested |
-| NFR-2 | P0 starts before older queued P1 | `tests/unit/test_scheduler.py`, `tests/replay/test_debate_shape.py` | tested (ordering asserted at the default queue depths; no test queues 50 P1 requests) |
+| NFR-2 | P0 starts before older queued P1 | `tests/unit/test_scheduler.py`, `tests/replay/test_debate_shape.py` | tested (`tests/load/test_priority_load.py` queues 50 P1 requests over 20 trials) |
 | NFR-3 | At least 30 output tokens per second warm | RUNBOOK section 8 step 8 (llama-bench and end-to-end) | runbook check |
 | NFR-4 | Moderator decision in 10 s, first token in 2 s | RUNBOOK section 8 step 8 | runbook check |
-| NFR-5 | 4 in flight, 100 queued, 10 minutes sustained | `tests/integration/test_scheduling_api.py` (`test_many_queued_requests_all_complete_nfr5_smoke`: 4 running plus 20 queued) | untested: the 100-queued, 10-minute sustained load run is not in `tests/` |
+| NFR-5 | 4 in flight, 100 queued, 10 minutes sustained | `tests/load/test_sustained_load.py` (`test_sustained_100_queued_4_in_flight_no_errors_no_memory_growth`; duration set by `LLS_LOAD_SECONDS`, default 20, run with 600 for the 10-minute claim); `tests/integration/test_scheduling_api.py` (`test_many_queued_requests_all_complete_nfr5_smoke`) | tested (the 600 s run is a manual run of the same test) |
 | NFR-6 | Cold start within 5 minutes | `tests/unit/test_host_lifecycle.py` (timeout and warming behavior); timing in RUNBOOK section 8 step 8 | runbook check (timing); tested (never hangs past its timeout) |
 | NFR-7 | Idle cost at most $2 a month | RUNBOOK section 0; fixed cost in `tests/unit/test_cost.py` | runbook check |
 | NFR-8 | Spend never passes the cap | `tests/unit/test_cost.py`, `tests/unit/test_cap_lifecycle.py`; layer 1 in RUNBOOK section 0 | tested (service meter); runbook check (external layer) |
 | NFR-9 | One process per host, no extra services | `deploy/targets/oci-a1-gateway/compose.yaml`, `deploy/targets/runpod-engine/` | runbook check |
-| NFR-10 | Restart within 2 minutes; queued requests fail retriably | `restart: unless-stopped` in `deploy/targets/oci-a1-gateway/compose.yaml`; RUNBOOK section 9 | runbook check; untested: no test crashes the process and checks in-flight requests |
+| NFR-10 | Restart within 2 minutes; queued requests fail retriably | `tests/integration/test_crash_recovery.py` (`test_sigkill_clients_get_transport_error_and_restart_recovers`, `test_sigterm_fails_queued_requests_with_retry_after_and_drains_running`); `restart: unless-stopped` in `deploy/targets/oci-a1-gateway/compose.yaml`; RUNBOOK section 9 | tested (crash and restart behavior); runbook check (the 2-minute automatic restart) |
 | NFR-11 | 100 keys, no code change | `tests/unit/test_auth.py` (`test_hundred_keys_each_resolve_to_themselves`), `tests/load/test_overhead.py` | tested |
-| NFR-12 | Suite runs in 5 minutes or less | the whole `tests/` tree | untested: no test asserts the run time; check by timing `pytest` |
-| NFR-13 | No secrets in repo, logs, content or errors | `tests/integration/test_auth_api.py` (`test_key_never_appears_in_responses_or_logs`), `tests/unit/test_secret_file.py`, `tests/unit/test_tlsreload.py`, `tests/unit/test_runpod.py`, `tests/unit/test_alerts.py` | tested (logs and responses); untested: the repository-wide secret scan is run by the quality gate, not by a test in `tests/` |
+| NFR-12 | Suite runs in 5 minutes or less | the whole `tests/` tree | measured: full suite 522 tests in about 14 s with the mock engine (no test asserts the time) |
+| NFR-13 | No secrets in repo, logs, content or errors | `tests/integration/test_auth_api.py` (`test_key_never_appears_in_responses_or_logs`), `tests/unit/test_secret_file.py`, `tests/unit/test_tlsreload.py`, `tests/unit/test_runpod.py`, `tests/unit/test_alerts.py` | tested (logs and responses); repository-wide token-shape and `.env` scan in `tests/unit/test_repo_hygiene.py` and the quality gate |
 
 ## Success metrics
 
@@ -75,6 +75,6 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 
 ## Known gaps between requirements and code
 
-- FR-33: the PRD says a client `session_id` is recorded in request metadata. In the code it is validated and handed to the scheduler but there is no column for it, so it is not stored. `docs/api.md` says so.
+- FR-33: a client `session_id` is validated and handed to the scheduler but not stored (no column). Recorded as PRD erratum E-1 (accepted, validated, not stored in M1); `docs/api.md` agrees.
 - FR-11: the PRD bound is 60 seconds; the implementation refuses a revoked key within 30 seconds (lookup cache of 30 s).
-- NFR-2, NFR-5 and SM-1/SM-2 are only partly exercised locally, as listed above.
+- NFR-2 and SM-1/SM-2 are only partly exercised locally, as listed above.
