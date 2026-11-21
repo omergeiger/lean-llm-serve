@@ -178,6 +178,10 @@ Do these once, with the admin key, watching the RunPod console. The adapter was 
 9. `docker compose exec gateway lls engine sleep`. In the RunPod console confirm no pod remains. The meter and the console balance should agree to within cents (`lls usage`).
 10. Week one: check the Oracle instance metrics against the idle-reclaim thresholds.
 
+### First-deploy UI checks (web chat page, human-run, not blocking)
+
+After the first-wake checks above, once the engine is warm: run the browser checklist in [`docs/ui-manual-checklist.md`](../docs/ui-manual-checklist.md) against `https://<public-ip>/chat`. It confirms that browsers accept the IP-address certificate for a page (PRD A-11), the key and notice behavior, rendering, the supported browsers and 360 px layout, accessibility, that the page contacts only the gateway (SM-9), the page-load time (NFR-16) and the invited-user first answer within 3 minutes (SM-8). It needs no new resource or secret. It is a human step like the speed checks and does not block Release-ready. To switch the page off at any time, set `UI_ENABLED=0` in `.env` and run `docker compose up -d gateway`.
+
 ## 9. Everyday operation
 
 - **Admin socket.** Power and budget commands go over a Unix socket inside the container (`DATA_DIR/admin.sock`, mode 0600, never a TCP port), reached by running the CLI inside the container over your SSH session:

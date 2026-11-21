@@ -25,6 +25,7 @@ Authorization: Bearer lls_...
 | `GET /healthz` | none | Liveness: the process is up |
 | `GET /readyz` | none | Readiness: engine state and budget warning flag |
 | `GET /admin/usage` | P0 only | Per-key usage, awake time, budget and alert status for one UTC day |
+| `GET /chat` (and `GET /chat/<file>`) | none | The web chat page (static files, not part of the API; see below) |
 
 Any other path returns `404 not_found` ("no such endpoint") in the standard error shape. Other framework-level HTTP errors (for example a wrong method) come back as `400 invalid_request`.
 
@@ -96,6 +97,20 @@ If the client disconnects, the queued or running request is cancelled and its sl
 ```
 
 `context_length` is the per-request context window (`MODEL_CONTEXT_TOKENS`); input plus output must fit in it.
+
+The response carries an `x-lls-tier` header with the tier of the key that made the request, `P0` or `P1`. It is the only response header added since M1; the body, status and errors are unchanged. The web chat page reads it to show which data notice applies.
+
+Data handling for invited (P1) keys: prompts and answers are not stored by the service. They are processed by a third-party GPU provider (RunPod Secure Cloud) while the engine runs, under that provider's own terms; see [onboarding](onboarding.md#what-happens-to-your-text). Admin (P0) content is stored for the configured retention period (see the operator guide).
+
+### GET /chat (web chat page)
+
+A small browser chat page served by the gateway itself. It is a client of the API above (it calls `GET /v1/models`, `POST /v1/chat/completions` with `stream: true`, and `GET /readyz`) and has no private route or extra privileges.
+
+- `GET` and `HEAD /chat` return the page. `GET` and `HEAD /chat/<file>` return its fixed set of files (`app.css`, `app.mjs`, `api.mjs`, `sse.mjs`, `errors.mjs`, `retry.mjs`, `trim.mjs`, `markdown.mjs`, `conversation.mjs`, `icon.svg`, `index.html`). These routes need no key, set no cookie, and answer `304` to a matching `If-None-Match` (`ETag`).
+- Any other path under `/chat/` (including `/chat/` itself), encoded path tricks and other methods get the standard `404 not_found` (or the method error) in the usual error shape.
+- UI responses (and only they) carry a Content-Security-Policy that allows scripts, styles, images and connections from the page's own origin only, plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, a restrictive `Permissions-Policy`, `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: no-cache`. API responses do not carry these headers.
+- With `UI_ENABLED=0` the `/chat` routes do not exist and return `404 not_found`.
+- There is no HTTP-to-HTTPS redirect: use the full `https://<gateway-ip>/chat` address.
 
 ### GET /healthz
 

@@ -1,6 +1,6 @@
 # Requirements traceability
 
-One row per requirement in `docs/prd.md` (FR-1 to FR-34, NFR-1 to NFR-13, SM-1 to SM-7). Paths are under `projects/lean-llm-serve/`. Status values: `tested` (an automated test asserts it), `runbook check` (shown only by a live deploy; the step is in `deploy/RUNBOOK.md`), or `untested: <reason>`. Where a test covers only part of a requirement the note says so. All tests run on the mock engine, with no network.
+One row per requirement in `docs/prd.md` (FR-1 to FR-53, NFR-1 to NFR-20, SM-1 to SM-10). Paths are under `projects/lean-llm-serve/`. Status values: `tested` (an automated test asserts it), `runbook check` (shown only by a live deploy; the step is in `deploy/RUNBOOK.md`), or `untested: <reason>`. Where a test covers only part of a requirement the note says so. All tests run on the mock engine, with no network. Web chat page rows (M1.5) also use `tests/ui/*.test.mjs` (Node's built-in test runner, run from `tests/unit/test_ui_js.py`) and the manual browser checklist `docs/ui-manual-checklist.md` (status `manual checklist`: a human runbook step at first deploy of M1.5, not blocking Release-ready).
 
 Run everything with `.venv/bin/python -m pytest`; the live-server check is `tests/smoke.sh`.
 
@@ -42,6 +42,25 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 | FR-32 | User-facing docs | `docs/api.md`, `docs/operator-guide.md`, `docs/onboarding.md` | untested: documents; checked by review against `src/` |
 | FR-33 | Tool fields rejected; `session_id` accepted | `tests/integration/test_limits_api.py` (`test_m2_fields_session_id_charset_and_n`) | tested (rejection and charset); `session_id` accepted, validated, not stored in M1 (PRD erratum E-1) |
 | FR-34 | Budget emails per stage, retried, never blocking | `tests/unit/test_alerts.py`; real SMTP path in RUNBOOK section 8 step 6 (`lls alerts test`) | tested (mock sender and local stub); runbook check (real SMTP) |
+| FR-35 | Chat page at one https address, static files without a key | `tests/integration/test_ui_static.py` (`test_get_head_and_304`, `test_other_paths_keep_the_m1_json_404`, `test_static_requests_leave_throttle_and_quota_state_unchanged`), `tests/integration/test_ui_live.py` (`test_sm8_local_page_tier_header_and_a_streamed_answer`) | tested; manual checklist (real browsers and the IP-address certificate, PRD A-11) |
+| FR-36 | Key in a masked field, page memory only, Forget key, ask again on 401 | `tests/ui/api.test.mjs`, `tests/unit/test_ui_assets.py` (`test_html_attributes_the_design_requires`, `test_every_form_posts_so_a_key_can_never_reach_a_url`, `test_every_fetch_in_api_sets_the_four_options`, `test_page_reads_the_p0_days_and_drops_the_key_on_pagehide`, `test_no_forbidden_api`, `test_secret_scan_pattern_clean`) | tested (source scans and module tests); manual checklist (browser storage, password manager, back/forward restore) |
+| FR-37 | Ordinary API client, no private route, no tool or session fields | `tests/ui/api.test.mjs`, `tests/integration/test_ui_static.py` (`test_static_requests_leave_throttle_and_quota_state_unchanged`), `tests/integration/test_ui_live.py` | tested |
+| FR-38 | Send button and Enter rules, full conversation sent | `tests/ui/conversation.test.mjs`, `tests/ui/api.test.mjs` | tested (message building); manual checklist (Enter versus touch behavior) |
+| FR-39 | Streaming display and the length-limit note | `tests/ui/sse.test.mjs`, `tests/integration/test_ui_live.py` (`test_sm8_local_page_tier_header_and_a_streamed_answer`) | tested (parser and live stream); manual checklist (display) |
+| FR-40 | Stop cancels and frees capacity, one request in flight | `tests/integration/test_ui_live.py` (`test_sm10_stop_while_running_frees_the_slot`, `test_sm10_stop_while_queued_frees_the_queue_place`), `tests/ui/conversation.test.mjs` (stopped versus failed turns) | tested (local); manual checklist (UI control, GPU-side stop is best effort) |
+| FR-41 | New chat; nothing stored for the UI | `tests/integration/test_ui_live.py` (`test_sm9_ui_session_leaves_the_same_rows_and_no_p1_text`), `tests/unit/test_ui_assets.py` (`test_no_forbidden_api`) | tested; manual checklist (no history after reload) |
+| FR-42 | Plain-language errors, kept message, retry, "continue with recent turns only" | `tests/ui/errors.test.mjs`, `tests/ui/trim.test.mjs`, `tests/unit/test_ui_js.py` (`test_every_server_error_code_has_a_ui_message`), `tests/unit/test_limits.py` (message contract) | tested; manual checklist (controls) |
+| FR-43 | Model name, readiness, waiting status, auto-retry only while waking | `tests/ui/retry.test.mjs`, `tests/ui/api.test.mjs` | tested (retry rule and fetches); manual checklist (waiting and countdown display, cold start) |
+| FR-44 | Safe markdown subset, no HTML, links never followed | `tests/ui/markdown.test.mjs`, `tests/ui/markdown_invariants.test.mjs`, `tests/unit/test_ui_assets.py` (`test_links_open_safely_and_page_sets_no_cookie_or_title`) | tested; manual checklist (rendering in browsers) |
+| FR-45 | Own-origin assets, no external service | `tests/unit/test_ui_assets.py` (`test_no_absolute_external_url`, `test_index_html_has_no_inline_script_or_style_and_root_relative_urls`), `tests/integration/test_ui_static.py` (`test_header_constants_are_the_design_values`) | tested; manual checklist (network panel) |
+| FR-46 | Tier from `x-lls-tier`; matching data notice with configured P0 days | `tests/integration/test_ui_static.py` (`test_models_returns_the_tier_header`, `test_p0_days_substituted_and_etag_follows`), `tests/ui/errors.test.mjs` (notice cases), `tests/integration/test_ui_live.py` (`test_sm9_p0_completed_turn_is_stored_with_its_message_list_and_a_stopped_one_is_not`) | tested |
+| FR-47 | Copy control | `src/lean_llm_serve/ui/static/app.mjs` (Copy button) | untested: no automated test; the clipboard call is browser-only; manual checklist |
+| FR-48 | Regenerate | `tests/ui/conversation.test.mjs` | tested (conversation logic); manual checklist (control) |
+| FR-49 | Leave-page confirmation | `src/lean_llm_serve/ui/static/app.mjs` (`beforeunload` handler) | untested: no automated test; `beforeunload` is browser-only (iOS best effort); manual checklist |
+| FR-50 | UI behavior covered by automated tests plus a written manual checklist | `tests/unit/test_ui_js.py`, `tests/ui/`, `tests/unit/test_ui_assets.py`, `tests/integration/test_ui_static.py`, `tests/integration/test_ui_live.py`, `docs/ui-manual-checklist.md` | tested; manual checklist (human step at first M1.5 deploy, not blocking) |
+| FR-51 | UI sections in onboarding and operator guide | `docs/onboarding.md`, `docs/operator-guide.md`, `docs/api.md` (`x-lls-tier`, `/chat`) | untested: documents; checked by review against `src/` |
+| FR-52 | M1 API unchanged; only `x-lls-tier` added; UI headers on UI routes only | `tests/integration/test_ui_static.py` (`test_m1_api_responses_carry_none_of_the_ui_headers`, `test_other_paths_keep_the_m1_json_404`, `test_ui_disabled_removes_the_routes`), the whole M1 suite unchanged | tested |
+| FR-53 | Hebrew and right-to-left text | `tests/ui/markdown.test.mjs` (`dir` on blocks), `tests/unit/test_ui_assets.py` (`test_html_attributes_the_design_requires`) | tested (attributes); manual checklist (display) |
 
 ## Non-functional requirements
 
@@ -60,6 +79,13 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 | NFR-11 | 100 keys, no code change | `tests/unit/test_auth.py` (`test_hundred_keys_each_resolve_to_themselves`), `tests/load/test_overhead.py` | tested |
 | NFR-12 | Suite runs in 5 minutes or less | the whole `tests/` tree | measured: full suite 522 tests in about 14 s with the mock engine (no test asserts the time) |
 | NFR-13 | No secrets in repo, logs, content or errors | `tests/integration/test_auth_api.py` (`test_key_never_appears_in_responses_or_logs`), `tests/unit/test_secret_file.py`, `tests/unit/test_tlsreload.py`, `tests/unit/test_runpod.py`, `tests/unit/test_alerts.py` | tested (logs and responses); repository-wide token-shape and `.env` scan in `tests/unit/test_repo_hygiene.py` and the quality gate |
+| NFR-14 | UI adds no host, process, store or external service | `src/lean_llm_serve/ui/serve.py` (routes in the existing gateway), `tests/integration/test_ui_live.py` (`test_sm9_ui_session_leaves_the_same_rows_and_no_p1_text`) | tested (no extra store rows); untested: no test asserts the absence of a new process or dependency (`pyproject.toml` and `deploy/` unchanged by review) |
+| NFR-15 | UI size at most 100 KB | `tests/unit/test_ui_assets.py` (`test_total_size_within_nfr_15`) | tested |
+| NFR-16 | Page ready within 1 s locally, 3 s deployed | `tests/integration/test_ui_live.py` (`test_sm8_local_page_tier_header_and_a_streamed_answer`, serves the page; no timing assertion), `docs/ui-manual-checklist.md` section 8 | untested: no automated timing check; manual checklist (deployed timing, human step) |
+| NFR-17 | Chunks shown within 100 ms; stays responsive | `src/lean_llm_serve/ui/static/app.mjs` (`RENDER_MS` throttle), `tests/ui/sse.test.mjs`, `tests/ui/markdown_invariants.test.mjs` (adversarial input parses under 200 ms) | untested: no automated display-latency test (needs a browser); manual checklist |
+| NFR-18 | Chrome, Firefox, Safari, iOS Safari, Android Chrome; usable from 360 px | `docs/ui-manual-checklist.md` section 6 | manual checklist (cannot be automated here) |
+| NFR-19 | Keyboard use, labels, focus, announced status | `tests/unit/test_ui_assets.py` (`test_html_attributes_the_design_requires`), `docs/ui-manual-checklist.md` section 7 | tested (markup attributes); manual checklist (keyboard and screen reader) |
+| NFR-20 | Page hardening headers on UI responses only, no cookies | `tests/integration/test_ui_static.py` (`test_header_constants_are_the_design_values`, `test_get_head_and_304`, `test_m1_api_responses_carry_none_of_the_ui_headers`) | tested |
 
 ## Success metrics
 
@@ -72,6 +98,9 @@ Run everything with `.venv/bin/python -m pytest`; the live-server check is `test
 | SM-5 | Onboard in 10 minutes, revoke in 1 minute | `tests/unit/test_cli.py`, `tests/unit/test_auth.py` (no redeploy needed); timing by the operator with `docs/operator-guide.md` | runbook check |
 | SM-6 | First deploy in 60 minutes, clean teardown | RUNBOOK sections 8 and 11 | runbook check |
 | SM-7 | No P1 text in any log or store; expired data gone | `tests/integration/test_retention_canary.py`, `tests/integration/test_content_api.py`, `tests/unit/test_retention.py` | tested |
+| SM-8 | Invited user gets a streamed answer within 3 minutes | `tests/integration/test_ui_live.py` (`test_sm8_local_page_tier_header_and_a_streamed_answer`, local with the mock engine), `docs/ui-manual-checklist.md` section 8 | tested (local); manual checklist (deployed, human step at first M1.5 deploy) |
+| SM-9 | Page contacts only the gateway; store holds nothing beyond a non-UI client | `tests/integration/test_ui_static.py`, `tests/unit/test_ui_assets.py` (`test_no_absolute_external_url`), `tests/integration/test_ui_live.py` (`test_sm9_ui_session_leaves_the_same_rows_and_no_p1_text`); network panel in `docs/ui-manual-checklist.md` section 8 | tested (headers, scan, store); manual checklist (network panel) |
+| SM-10 | Stop frees the slot or queue place within 2 s, 20 of 20 trials | `tests/integration/test_ui_live.py` (`test_sm10_stop_while_running_frees_the_slot`, `test_sm10_stop_while_queued_frees_the_queue_place`) | tested |
 
 ## Known gaps between requirements and code
 

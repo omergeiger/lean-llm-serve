@@ -35,9 +35,28 @@ print(reply.choices[0].message.content)
 
 `GET /v1/models` shows the model name and its context length. Streaming (`"stream": true`) works. Full details are in the [API reference](api.md).
 
+## Using the web chat page
+
+If you prefer a browser to curl, the service has a chat page at `https://<gateway-ip>/chat` (use the full https address the operator gave you; plain `http://` does not work). Bookmark it, and check that the address in the browser is exactly the one you were given before you enter a key: a look-alike page elsewhere could collect keys.
+
+1. Open the address. Under "Enter your key", type or paste your `lls_...` key and press Continue. The page checks it and then shows the model name and whether it is ready, starting or asleep.
+2. Type a message and press Send (on a computer Enter also sends and Shift+Enter adds a line; on a phone or tablet only the Send button sends). Answers appear as they are written. Stop cancels a running or waiting request, and any text already received stays, marked as stopped.
+3. Other controls: New chat (clears the conversation), Forget key (clears the key and the conversation), Copy and Regenerate on answers, Retry after an error.
+
+Things to know:
+
+- **The key lives in the page only.** It is held in the page's memory, never saved in the browser, a cookie or the address bar, and is sent only to this service. Reloading or closing the tab forgets it and you enter it again. Your browser's password manager may offer to fill it; on a shared computer, do not let a browser or extension save it.
+- **No history.** The conversation exists only in the open page. Reload or close it and it is gone (the browser asks you to confirm first if the conversation is not empty; on iOS Safari that prompt is best effort). Copy anything you want to keep.
+- **Long conversations.** The whole conversation is sent with every message, so it eventually exceeds the input limit. The page then says the conversation is too long and offers New chat or "Continue with recent turns only", which leaves out the oldest turns (it tells you so) and resends. It never does this without your click.
+- **Waiting and cold starts.** If the GPU is asleep the page says the model is starting and that a cold start can take up to about 5 minutes. It retries by itself after the service's hint, only when the service reports the model as starting or ready (it never retries into a sleeping model), at most 5 times; after that, or if the start fails, it offers a manual Retry. Errors are shown in plain language with when to retry; your message stays in the box.
+- **Priority and limits are the same as the API.** Chat uses your key, so the limits below apply to it.
+- **Text is shown safely.** Answers are shown as plain text with basic formatting (paragraphs, lists, bold, italic, code, links). Raw HTML is shown as text. Links are shown with their host in brackets and open only when you click, in a new tab.
+- **What is stored (invited key).** Your messages and answers are not stored by the service, and the chat page adds no storage of its own. The page also shows this notice after you enter your key. Prompts are processed by a third-party GPU provider, which the service does not control (see "What happens to your text" below).
+- **Admin keys differ.** If you were given an admin (P0) key, the page tells you that your messages and completed answers (not stopped or failed ones) are stored by the service for the configured number of days, for debugging, and that prompts are processed by a third-party GPU provider.
+
 ## What happens to your text
 
-- **Not stored by the service.** Your prompts and the model's answers are not stored by the service: not in its database, its logs or its error reports. They exist only while your request is being handled.
+- **Not stored by the service.** Your prompts and the model's answers are not stored by the service: not in its database, its logs or its error reports. The service keeps them in memory only while your request is being handled.
 - **Metadata is kept for 30 days.** For every request the service keeps the time, your key's id, tier, outcome (success or error code), token counts, queue wait and duration. It does not keep the text. This data is deleted automatically after 30 days.
 - **Processed by a third-party GPU provider.** The model runs on a rented GPU from RunPod (Secure Cloud) that exists only while the service is awake. Your prompt is sent there to be processed, over an encrypted connection, and the answer comes back the same way. This means your text passes through infrastructure the service operator does not own. The service does not store your text, but it cannot make promises about what the GPU provider does under its own terms and policies, so do not send anything you would not be comfortable handing to a hosting provider (passwords, secrets, other people's private data).
 

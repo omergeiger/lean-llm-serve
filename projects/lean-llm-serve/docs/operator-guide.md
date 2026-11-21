@@ -44,6 +44,7 @@ Startup also refuses these combinations: `ENGINE_HOST=mock`, `ALERT_SENDER=mock`
 | `MAX_BODY_BYTES` | `1048576` | Largest request body in bytes. |
 | `REQUEST_TIMEOUT_S` | `120` | Longest total time per request, seconds; also the drain time at shutdown or cap. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error`. |
+| `UI_ENABLED` | `1` | Serve the web chat page under `/chat`. `0` removes the routes (they return the normal `404 not_found`); the API is unaffected. See "Web chat page" below. |
 
 ### Auth
 
@@ -180,7 +181,7 @@ Defaults are in the Configuration tables. P0 has no per-key rate or daily-token 
 
 ## Retention
 
-Defaults: P0 prompt and completion content is kept 30 days; P1 content is never stored (not in the database, logs or errors); request metadata (time, key id, tier, status, error code, token counts, queue wait, duration) is kept 30 days for every tier. The sweeper deletes expired data at startup and then hourly. Usage, wake and audit rows are kept 400 days.
+Defaults: P0 prompt and completion content is kept 30 days; P1 content is never stored by the service (not in the database, logs or errors; the GPU provider processes prompts while the engine runs under its own terms, threat-model T26, and invited users are told this in the onboarding guide); request metadata (time, key id, tier, status, error code, token counts, queue wait, duration) is kept 30 days for every tier. The sweeper deletes expired data at startup and then hourly. Usage, wake and audit rows are kept 400 days.
 
 To change periods, set `RETENTION_TIER_FILE` to a TOML file:
 
@@ -278,13 +279,25 @@ On SIGTERM the service fails every queued request at once with `503 queue_wait_t
 
 For requests with `response_format` of type `json_schema`: the schema may nest at most 64 levels, and the model's output at most 16. Deeper output is returned as `502 structured_output_failed` (tokens are still charged), so a burst of those with a recursive schema points at the schema or the model, not at the service.
 
+## Web chat page
+
+The gateway serves a browser chat page at `https://<gateway-ip>/chat` (full https address; there is no http redirect). It runs in the same process and on the same port and certificate as the API: no extra host, process, port, store or secret.
+
+- **What it serves.** A fixed list of 11 files (one HTML page, one CSS file, eight small JavaScript modules, one icon), read from the installed package once at startup and held in memory. Nothing is read from disk per request, so a path cannot reach any other file. Startup fails with a message naming the file if one is missing. The whole set is under 100 KB.
+- **No key for the page, a key for everything else.** The files load without a key (a browser cannot send one when opening a page) and hold no data or secret. Everything the page then does goes through the normal API with the user's own key, so quotas, wake limits, budget stages, queue priority and retention apply to chat exactly as to any client of that key. The key is kept in page memory only.
+- **Configured retention is shown to admins.** At startup the server writes the configured P0 `content_days` (see Retention) into the page. An admin chatting there is told that their messages and completed answers are stored for that number of days. If you change `RETENTION_TIER_FILE`, restart so the page shows the new number.
+- **Headers (CSP).** Page responses carry a Content-Security-Policy that allows only the page's own origin for scripts, styles, images and network connections, forbids inline script and framing, and sets `nosniff`, no referrer and same-origin isolation headers. Only the `/chat` responses get these; API responses are unchanged. The page sets no cookies.
+- **Disable it.** Set `UI_ENABLED=0` and restart. The `/chat` routes then return `404 not_found`; the API is unaffected.
+- **Tell users the exact address.** A look-alike page on another address could collect keys, so tell invited users the exact `https://<gateway-ip>/chat` URL and suggest they bookmark it. The page shows the address it was loaded from beside the key field.
+- **First deploy check.** A human browser checklist runs once at first deploy: [ui-manual-checklist.md](ui-manual-checklist.md), listed in the runbook.
+
 ## Deploy, update, teardown
 
 See [`deploy/RUNBOOK.md`](../deploy/RUNBOOK.md): account setup, first deploy, first-wake checks, everyday operation, updates and teardown. Those are human-run steps that create or bill cloud resources.
 
 ## What invited users are told
 
-The onboarding guide promises invited (P1) users that their prompts and answers are "not stored by the service": P1 `content_days` is fixed at 0 and startup refuses any other value. It also discloses that prompts are processed by a third-party GPU provider (RunPod Secure Cloud) and that the service cannot promise anything about that provider's own handling. Keep both statements true: do not change either without updating [onboarding.md](onboarding.md), and check the provider's current privacy policy before go-live (see the runbook).
+The onboarding guide promises invited (P1) users that their prompts and answers are "not stored by the service": P1 `content_days` is fixed at 0 and startup refuses any other value. It also discloses that prompts are processed by a third-party GPU provider (RunPod Secure Cloud) and that the service cannot promise anything about that provider's own handling. The web chat page shows the same statements to the user, chosen by the key's tier. Keep both statements true: do not change either without updating [onboarding.md](onboarding.md), and check the provider's current privacy policy before go-live (see the runbook).
 
 ## Roadmap
 

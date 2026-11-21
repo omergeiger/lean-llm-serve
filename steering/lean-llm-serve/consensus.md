@@ -1,31 +1,32 @@
 ## Last Updated
-2026-11-21T08:08:10Z
+2026-11-21T08:15:55Z
 
 
 ## Current Phase
-Build
+Release-ready
 
 ## What We Did This Cycle
-- Backend-engineer built U4: live-server tests tests/integration/test_ui_live.py (SM-10 stop running/queued, SM-9 P1/P0, SM-8 local) and smoke.sh additions; applied the three U3 hardening items (method="post", Bearer-null guard, TurnGate per-turn id).
-- Qa-reviewer: PASS. pytest 831 passed, 1 deselected; node 93 pass, 0 fail; ruff check and format clean; smoke OK; leanness 12/12. U4 complete.
-- Security-engineer not needed: no public surface change (UI static assets and tests only).
+- Docs-writer, U5: chat UI sections in onboarding, operator-guide, api; docs/ui-manual-checklist.md (human runbook step, non-blocking) plus RUNBOOK entry; traceability rows FR-35..53, NFR-14..20, SM-8..10; README.
+- Security-engineer, U6: threat-model section 19; R-S-1, R-S-2, R-S-3 closed, R-S-4..13 closed; residual R40-R43; privacy wording fixes in docs. No blockers.
+- Qa-reviewer, M1.5 exit gate: PASS and ADVANCE. pytest 831 passed, 1 deselected; node 93 pass, 0 fail; ruff check and format clean; smoke OK; pytest -m load 3 passed; leanness 12/12; PRD v5 coverage PASS.
+- Phase advanced Build -> Harden -> Release-ready for M1.5 on the qa PASS (M1 Harden evidence still holds; M1.5 adds routes only).
 - Token-shape scan clean, no redactions.
 - Acknowledged directives: O6, D1, D3, D6, D9, D10
 
 ## Key Decisions
-- U4 accepted as complete on qa PASS; the 3 hardening items are closed.
-- Build to Harden for M1.5 stays on hold until U5 (docs, manual checklist, traceability) and U6 (threat-model re-check, full gate).
+- M1.5 build and gate complete; manual browser items (FR-47 Copy, FR-49 leave-page, NFR-16 to NFR-19, deployed SM-8) are accepted as the human first-deploy checklist, not blocking.
+- Release-ready needs the PM check against PRD v5 and a final docs review, then done.
 
 ## Next Action
-Architect/docs-writer: U5 (chat UI sections in onboarding.md, operator-guide.md, api.md for /chat and x-lls-tier; docs/ui-manual-checklist.md as human runbook step plus RUNBOOK.md entry; traceability rows for FR-35..53, NFR-14..20, SM-8..10), then U6 (security-engineer threat-model re-check, R-S-1/R-S-2 closure; qa-reviewer full M1.5 gate).
+Product-manager: check delivered M1.5 work against PRD v5 (including fixing the threat-model.md header "PRD v4" to v5 via docs-writer or security-engineer), final review of runbook, README and onboarding. If all pass, write `## Loop Signal: done`.
 
 ## Team State
-Build: M1.5 U1-U4 done, U5-U6 not started. M1 unchanged and release-ready.
+Build: M1.5 U1-U6 done. M1 unchanged and release-ready.
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1-U4 done, U5-U6 not started
-Last quality gate: PASS (cycle 40, M1.5 U4); M1.5 exit gate not run
+Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1-U6 done
+Last quality gate: PASS (cycle 41, M1.5 exit gate)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -107,6 +108,7 @@ Last quality gate: PASS (cycle 40, M1.5 U4); M1.5 exit gate not run
 - AD-75 (c40): SM-10 live tests run at ENGINE_SLOTS=2 with P1_MAX_SLOTS=1 (config minimum is 2); Stop simulated by closing the connection; "admitted" = no 429 within 2 s. tests/integration/test_ui_live.py.
 - AD-76 (c40): TurnGate lives in ui/static/conversation.mjs (testable in Node); per-turn id invalidated by newChat; authHeaders() throws on missing key; both forms method="post". ui/static/.
 
+- AD-77 (c41): D-U6-1 (P0 turn stored after a dropped connection, auto-retry stores a second row) left as is; notice wording unchanged, optional human rewording. threat-model.md R43.
 
 ## Open Questions
 (none)
