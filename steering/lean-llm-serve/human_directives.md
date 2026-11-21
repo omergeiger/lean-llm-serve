@@ -164,3 +164,13 @@ Still not allowed without me: brew, global installs, system services or daemons,
 - **Manual browser checklist (FR-50):** I run it at first deploy of M1.5, like SM-8 and NFR-16. It does not block M1.5 Release-ready. Agents write the checklist and mark it as a human runbook step.
 - **Hebrew / right-to-left (Should, for Design):** support Hebrew and mixed Hebrew/English text (for example per-message automatic direction) only if it is low effort and low risk. If it is not, record why in the M1.5 ADR and skip it.
 - **Short conversations (A-13):** accepted for M1.5 as a known limit. Any context or slot tuning happens later by configuration only, after deployment (as AD-9 says).
+
+### M1.5 Gate 2 answers (2026-11-21)
+
+- **Gate 2 decision: M1.5 design approved**, on the condition below. Architect: mark ADR-0008 and ADR-0009 `Accepted`. Build for M1.5 may start in the same cycle, once the condition is met.
+- **Condition (security review, AP1):** the architect applies R-S-1, R-S-2 and R-S-3 as the security-engineer wrote them, before or at the start of Build: the admin notice says messages and answers are stored (R-S-1); the notice uses the configured P0 retention days from the server, not a fixed "30 days" (R-S-2); before each automatic retry the page fetches readiness again, continues only on exactly `waking` or `ready`, fails closed on any other or unreadable state, and stops after about 5 retries per send (R-S-3). For R-S-4 to R-S-13, the architect accepts or rejects each once with a one-line reason; accepted items are built in U1 to U6. No further human gate round is needed for these.
+- **GQ-M1 (ADR-0008):** (a) the gateway serves a fixed in-memory file list under `/chat`.
+- **GQ-M2 (ADR-0009):** (a) plain HTML/CSS/JS modules, an in-house safe markdown renderer, no build step. The content security policy (no inline script, no `eval`, Trusted Types) is the main protection and must not be weakened.
+- **GQ-M3 (FR-53):** (a) include Hebrew/RTL via `dir="auto"`.
+- **GQ-M4:** (a) the one-line amendment notes on ADR-0005 (the UI adds no runtime dependency) and ADR-0006 (`x-lls-tier` header on `GET /v1/models`) are accepted.
+- **Assumed decisions AD-66 to AD-70:** confirmed (`/chat` with `UI_ENABLED` default on is accepted: the page holds no data and every API call still needs a key).
