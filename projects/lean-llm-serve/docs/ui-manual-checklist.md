@@ -36,7 +36,7 @@ If the certificate is not accepted, stop and raise a PRD change request (PRD A-1
 ## 4. Data notice (FR-46, R-S-1, R-S-2)
 
 - [ ] Invited key: the notice says messages and answers are not stored by the service, prompts are processed by a third-party GPU provider, and the conversation is lost on reload.
-- [ ] Admin key: the notice says messages and completed answers are stored for the number of days the operator configured (compare with the P0 `content_days` in the retention settings) and that stopped or failed answers are not.
+- [ ] Admin key: the notice says messages and completed answers are stored for the number of days the operator configured (compare with the P0 `content_days` in the retention settings), that stopped or failed answers are not, that prompts are processed by a third-party GPU provider, and that the conversation is lost on reload.
 
 ## 5. Rendering (FR-44, FR-53)
 

@@ -52,7 +52,7 @@ Things to know:
 - **Priority and limits are the same as the API.** Chat uses your key, so the limits below apply to it.
 - **Text is shown safely.** Answers are shown as plain text with basic formatting (paragraphs, lists, bold, italic, code, links). Raw HTML is shown as text. Links are shown with their host in brackets and open only when you click, in a new tab.
 - **What is stored (invited key).** Your messages and answers are not stored by the service, and the chat page adds no storage of its own. The page also shows this notice after you enter your key. Prompts are processed by a third-party GPU provider, which the service does not control (see "What happens to your text" below).
-- **Admin keys differ.** If you were given an admin (P0) key, the page tells you that your messages and completed answers (not stopped or failed ones) are stored by the service for the configured number of days, for debugging, and that prompts are processed by a third-party GPU provider.
+- **Admin keys differ.** If you were given an admin (P0) key, the page tells you that your messages and completed answers (not stopped or failed ones) are stored by the service for the number of days the operator configured (30 by default), for debugging, and that prompts are processed by a third-party GPU provider.
 
 ## What happens to your text
 

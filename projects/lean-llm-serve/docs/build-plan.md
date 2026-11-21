@@ -287,7 +287,7 @@ If H-B is too large for one backend-engineer turn, H8 moves to H-C (it is indepe
 
 ## 11. M1.5 build plan (web chat UI)
 
-Refreshed in cycle 37. M1.5 Gate 2 approved the design (2026-11-21): ADR-0008 and ADR-0009 `Accepted`, the ADR-0005/0006 amendment notes accepted, R-S-1 to R-S-3 applied and R-S-4 to R-S-13 decided (design.md 15.10). **Build starts now with U1 and U2 in parallel.** Design source: design.md section 15. PRD v5, FR-35 to FR-53, NFR-14 to NFR-20, SM-8 to SM-10.
+Refreshed in cycle 37. M1.5 Gate 2 approved the design (2026-11-21): ADR-0008 and ADR-0009 `Accepted`, the ADR-0005/0006 amendment notes accepted, R-S-1 to R-S-3 applied and R-S-4 to R-S-13 decided (design.md 15.10). **Status (cycle 41): U1 to U6 done; M1.5 exit gate PASS; M1.5 release-ready 2026-11-21.** Design source: design.md section 15. PRD v5, FR-35 to FR-53, NFR-14 to NFR-20, SM-8 to SM-10.
 
 Rules (in addition to section 1): no new runtime dependency, no build step, no npm packages; Node is a dev-time test runner only (`node --test`, already at `/opt/homebrew/bin/node`); the CSP (no inline script, no `eval`, Trusted Types) is never weakened; the M1 suite passes with no assertion changed (FR-52); every test runs on the Mac with the mock engine and no network. Each step ends with the qa-reviewer's gate; steps marked (security) also get a security-engineer review. No em dashes in any file.
 

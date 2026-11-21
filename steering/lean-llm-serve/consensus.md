@@ -1,32 +1,29 @@
 ## Last Updated
-2026-11-21T08:15:55Z
-
+2026-11-21T08:23:37Z
 
 ## Current Phase
 Release-ready
 
 ## What We Did This Cycle
-- Docs-writer, U5: chat UI sections in onboarding, operator-guide, api; docs/ui-manual-checklist.md (human runbook step, non-blocking) plus RUNBOOK entry; traceability rows FR-35..53, NFR-14..20, SM-8..10; README.
-- Security-engineer, U6: threat-model section 19; R-S-1, R-S-2, R-S-3 closed, R-S-4..13 closed; residual R40-R43; privacy wording fixes in docs. No blockers.
-- Qa-reviewer, M1.5 exit gate: PASS and ADVANCE. pytest 831 passed, 1 deselected; node 93 pass, 0 fail; ruff check and format clean; smoke OK; pytest -m load 3 passed; leanness 12/12; PRD v5 coverage PASS.
-- Phase advanced Build -> Harden -> Release-ready for M1.5 on the qa PASS (M1 Harden evidence still holds; M1.5 adds routes only).
+- Product-manager: checked M1.5 against PRD v5 (Approved v5, unchanged). PASS. FR-35..46, 48, 50..53 and NFR-14, 15, 20 met with tests; FR-47, FR-49, NFR-16..19 and deployed SM-8 are human first-deploy checklist items (non-blocking). pytest 831 passed, 1 deselected (load marker, 3 passed in cycle 41).
+- PM fixed docs: threat-model.md header to PRD v5, design.md and build-plan.md status, README and operator-guide roadmap lines, onboarding admin-notice line, ui-manual-checklist section 4. README, RUNBOOK and onboarding final review passed.
 - Token-shape scan clean, no redactions.
 - Acknowledged directives: O6, D1, D3, D6, D9, D10
 
 ## Key Decisions
-- M1.5 build and gate complete; manual browser items (FR-47 Copy, FR-49 leave-page, NFR-16 to NFR-19, deployed SM-8) are accepted as the human first-deploy checklist, not blocking.
-- Release-ready needs the PM check against PRD v5 and a final docs review, then done.
+- M1.5 is release-ready; remaining items are human first-deploy steps (RUNBOOK, ui-manual-checklist, provider policy record T26).
+- R43 admin-notice wording kept as is (AD-78).
 
 ## Next Action
-Product-manager: check delivered M1.5 work against PRD v5 (including fixing the threat-model.md header "PRD v4" to v5 via docs-writer or security-engineer), final review of runbook, README and onboarding. If all pass, write `## Loop Signal: done`.
+None for the team. Human: deploy per projects/lean-llm-serve/deploy/RUNBOOK.md and run docs/ui-manual-checklist.md. M2 needs its own Cycle Override.
 
 ## Team State
-Build: M1.5 U1-U6 done. M1 unchanged and release-ready.
+Build: M1 and M1.5 complete.
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
 Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1-U6 done
-Last quality gate: PASS (cycle 41, M1.5 exit gate)
+Last quality gate: PASS (cycle 41, M1.5 exit gate); PM release check PASS (cycle 42)
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -110,5 +107,9 @@ Last quality gate: PASS (cycle 41, M1.5 exit gate)
 
 - AD-77 (c41): D-U6-1 (P0 turn stored after a dropped connection, auto-retry stores a second row) left as is; notice wording unchanged, optional human rewording. threat-model.md R43.
 
+- AD-78 (c42): R43 admin-notice wording ("stopped or failed answers are not stored") kept; optional later rewording to "answers the service finished are stored". threat-model.md R43.
+
 ## Open Questions
 (none)
+
+## Loop Signal: done

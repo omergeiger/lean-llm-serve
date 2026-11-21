@@ -1,6 +1,6 @@
 # lean-llm-serve - Design
 
-Status: M1 approved at Gate 2 ("Gate 2 final": Design approved, cycle 8 version); ADR-0001 to ADR-0007 Accepted; M1 release-ready 2026-11-21. **M1.5 (web chat UI, PRD v5):** in Design; section 15 and ADR-0008, ADR-0009 are Proposed for the M1.5 Gate 2; M1.5 build order in [build-plan.md section 11](build-plan.md). M1 order of work in [build-plan.md](build-plan.md). Traces to PRD v4 (Approved v4). Prices checked 2026-11-20. Provider background for the human: [human-briefs/providers.md](human-briefs/providers.md) (maintained by the architect).
+Status: M1 approved at Gate 2 ("Gate 2 final": Design approved, cycle 8 version); ADR-0001 to ADR-0007 Accepted; M1 release-ready 2026-11-21. **M1.5 (web chat UI, PRD v5):** approved at the M1.5 Gate 2 (2026-11-21); section 15, ADR-0008 and ADR-0009 Accepted; U1 to U6 built; M1.5 release-ready 2026-11-21. M1.5 build order in [build-plan.md section 11](build-plan.md). M1 order of work in [build-plan.md](build-plan.md). Traces to PRD v5 (Approved v5); sections 1 to 14 were written against PRD v4, whose M1 requirements v5 leaves unchanged. Prices checked 2026-11-20. Provider background for the human: [human-briefs/providers.md](human-briefs/providers.md) (maintained by the architect).
 
 ## 1. Summary
 

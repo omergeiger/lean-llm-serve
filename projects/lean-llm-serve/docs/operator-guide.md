@@ -301,4 +301,4 @@ The onboarding guide promises invited (P1) users that their prompts and answers 
 
 ## Roadmap
 
-Milestone 1 (this service) is LLM serving. Memory, tool calls, MCP and multi-agent support are planned for later and are not available.
+Milestone 1 (this service) is LLM serving, and Milestone 1.5 adds the web chat page with no history or memory. Memory, tool calls, MCP and multi-agent support are planned for later and are not available.

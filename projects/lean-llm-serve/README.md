@@ -4,7 +4,7 @@ A small, cloud-hostable service that serves one open-weight language model throu
 
 It also serves a small browser chat page at `/chat` (same process, no extra service; switch off with `UI_ENABLED=0`).
 
-Roadmap: Milestone 1 (this repository) is LLM serving. Support for agentic applications (memory, tool calls, MCP, multi-agent) is planned for later and is not available yet; the API rejects those fields with `unsupported_feature`.
+Roadmap: Milestone 1 (this repository) is LLM serving, and Milestone 1.5 adds the web chat page (no history or memory: a reload clears the conversation). Support for agentic applications (memory, tool calls, MCP, multi-agent) is planned for later and is not available yet; the API rejects those fields with `unsupported_feature`.
 
 ## Quick start (no GPU, no cloud)
 
