@@ -1,26 +1,29 @@
 ## Last Updated
-2026-11-21T16:24:14Z
+2026-11-21T16:38:43Z
+
 
 ## Current Phase
 Define
 
 ## What We Did This Cycle
-- O9 started. Product-manager wrote PRD v7 (`Draft - in review`) and created docs/archive/m3-candidates.md (M3 material, OQ-20..23 and M3-only review rows moved out; prd.md section 11 keeps a short M3 paragraph). Apps own agent loops and tools; the service runs none. One M2, no split.
-- Review round 1 of 1 (changed sections only) done. Architect: 14 comments R-A-31..44, one blocking (R-A-31: tool-less final call breaks prefix reuse). Security-engineer: 12 comments R-S-28..39, seven blocking-class items (R-S-28..34: silent P1 storage at turn-on, switch-off contradictions, delete completeness wording, sessionless P1 content, session_id format and isolation, disclosure wording, notice before first stored message).
-- The 3-sub-agent cap for this cycle is used up, so the PM has not yet answered the comments. PRD v7 is NOT yet submitted to Gate 1; no block signal this cycle.
-- Token-shape scan clean; no redactions. No M1/M1.5 code, deploy file or runbook changed.
+- O9 completed. Product-manager answered all 26 review comments (R-A-31..44, R-S-28..39) once, accepted all, and folded them into PRD v7, now `Awaiting approval`. Only docs/prd.md changed.
+- Main changes: apps declare a submit-edits tool and keep one tool list per session (cache reuse); explicit per-tier retention days and an audited turn-on (FR-79); purge before start with sessions off (FR-54); delete scope defined as the live store only (FR-57); session_id 1-64 chars [A-Za-z0-9_-], ownership checked first; data notice shown before the first send.
+- Gate 1 raised. Token-shape scan clean; no redactions. No M1/M1.5 code, deploy file or runbook changed.
 - Acknowledged directives: O6, O9, D1, D3, D4, D9, D10
 
+
 ## Key Decisions
-- Gate 1 is not raised yet: the blocking review comments must be answered in the PRD first (AP1: owner accepts or rejects each once with a one-line reason).
-- Reviewer positions differ from the PM on OQ-26 (security recommends c, PM a) and OQ-27 (security recommends b, PM a); to be shown to the human with both positions at Gate 1, not an AP4 dispute.
+- Reviewer positions on OQ-26 and OQ-27 are shown to the human at Gate 1 as two positions, not an AP4 dispute. PM now recommends (c) on OQ-26.
+- No design, code or M2 build before Gate 1 approval of a specific v7.
+
 
 ## Next Action
-Cycle 49: product-manager answers every R-A-31..44 and R-S-28..39 comment once (accept or reject with one line), revises v7, marks it `Awaiting approval`, and raises Gate 1 with short product Open Questions (including OQ-26 and OQ-27 with both positions); end with `## Loop Signal: block - awaiting PRD approval`. No further reviewer round (AP2). The full comment texts are in auto-outputs/lean-llm-serve/docs/cycle-0048-*-architect-prd-v7-review.md and *-security-engineer-prd-v7-review.md (summaries); the PM needs the details from those reports, so the orchestrator passes them in the Task prompt.
+Human answers Gate 1 in `## Answers`: approve PRD v7 (or give feedback), plus OQ-26 and OQ-27. On approval the PM marks v7 `Approved v7` and M2 Design starts with the architect.
+
 
 ## Team State
-Phase gates: Gate 1 (PRD) = pending (v7 in review; v5 approved, v6 not approved) | Gate 2 (Design) = approved (M1 and M1.5); M2 design pending
-Review ledger: PRD v7 (Draft - in review) | review round 1/1 used (reviewers: architect, security-engineer) | disputes: none (R-A-31..44 and R-S-28..39 awaiting PM answers, raised cycle 48)
+Phase gates: Gate 1 (PRD) = awaiting human (v7; v5 approved, v6 not approved) | Gate 2 (Design) = approved (M1 and M1.5); M2 design pending
+Review ledger: PRD v7 (Awaiting approval) | review round 1/1 used, all 26 comments answered (accepted) in cycle 49 | disputes: none
 ADR status: ADR-0001..0009 = Accepted
 Build status: M1 and M1.5 complete; O7 and O8 complete; M2 not started
 Last quality gate: PASS (cycle 44, notice string change); no code changed since
@@ -112,5 +115,9 @@ Last quality gate: PASS (cycle 44, notice string change); no code changed since
 - AD-79 (c43): the slow-mock override for the Stop rehearsal lives at tests/rehearsal/compose.slow-mock.override.yaml, outside deploy/; no deploy file changed. docs/deploy-rehearsal.md.
 
 ## Open Questions
-Raised at Gate 1 in cycle 49 (after the PM answers the review): PRD v7 approval, OQ-26 (when stored session content expires: PM a per turn, security c whole session after creation), OQ-27 (is P1 content from requests with no session kept: PM a yes, security b no). None are asked yet.
+- Approve PRD v7? Options: (a) approve v7 as written, (b) approve with changes listed in Answers. Recommendation: (a) after choosing OQ-26 and OQ-27.
+- OQ-26: when does stored session content expire? (a) each turn N days after written, (b) whole session N days after last turn, (c) whole session N days after creation. PM recommends (c), security recommends (c), architect fine with a or b.
+- OQ-27: with P1 retention above 0, is content from P1 requests with no session also kept? (a) yes, same days, "delete all" removes it (PM), (b) no, only session content (security). PM recommendation: (a).
 - Deploy rehearsal findings OQ-A..OQ-G from cycle 43/45 still stand (recommendations apply at deploy): OQ-A (a until next config change, then c), OQ-B (a), OQ-C (a), OQ-D (a), OQ-E (a), OQ-F (a before tuning), OQ-G (yes). Details in docs/deploy-rehearsal.md and docs/context-tuning.md.
+
+## Loop Signal: block - awaiting PRD approval
