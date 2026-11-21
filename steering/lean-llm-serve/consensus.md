@@ -1,26 +1,25 @@
 ## Last Updated
-2026-11-21T07:56:50Z
+2026-11-21T08:05:44Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Security-engineer reviewed U1/U2: no blocking findings; added markdown invariant fuzz test and threat-model section 17.
-- Backend-engineer built U3 (index.html, app.css, api.mjs, app.mjs, icon.svg), test_ui_assets.py, retry hint clamp to 600 s. pytest 824 passed, 1 deselected; ruff clean; node 89/89.
-- QA partial gate: ADVANCE to U4, leanness 12/12; live mock smoke of /chat and assets OK; no browser run (static checks only).
-- PM FR-46 clarification deferred again (3-agent cap).
+- Security-engineer reviewed U3 (app.mjs, api.mjs, DOM sinks, key lifecycle, retry loop, notice): no blocking findings; 3 non-blocking hardening items (form method="post", Bearer-null guard, per-turn token for newChat race); threat-model.md section 18 added.
+- PM applied FR-46 wording clarification inside Approved v5 (erratum E-2, section 9 wording); no new version.
+- No code changed this cycle, so no qa-reviewer run. U4 deferred (3-agent cap, qa required after code).
 - Token-shape scan clean, no redactions.
 - Acknowledged directives: O6, D1, D3, D6, D9, D10
 
 ## Key Decisions
-- U3 page built with no new runtime dependency; in-browser behaviour is unverified until the human checklist (FR-50), which does not block Release-ready.
-- Security review of app.mjs/api.mjs (U3) is still owed.
+- U3 client security-cleared; the three non-blocking items are folded into U4 scope.
+- FR-46 clarification is an erratum, not a PRD version (matches human Answers: no new version for clarifications).
 
 ## Next Action
-Security-engineer reviews U3 (app.mjs, api.mjs, DOM sinks, key lifecycle), PM applies the FR-46 wording clarification, then backend-engineer builds U4 (remaining UI items per build-plan 11) with qa-reviewer.
+Backend-engineer builds U4 (remaining UI items per build-plan 11) plus the three U3 hardening items from the security review, with qa-reviewer after; security-engineer joins if the public surface changes.
 
 ## Team State
-Build: M1.5 U1-U3 done and partially gated; U4 next. M1 unchanged and release-ready.
+Build: M1.5 U1-U3 done, U3 security-reviewed; U4 next. M1 unchanged and release-ready.
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted

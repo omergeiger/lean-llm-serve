@@ -389,3 +389,23 @@ Scope: `ui/serve.py`, the `UI_ENABLED` wiring in `app.py`, `x-lls-tier` in `api/
 | Conversation state | `conversation.mjs` roles and states are set only by code; model output cannot set a role. Failed, streaming, cut and note items are never sent; only user turns and finished or stopped assistant turns are | holds |
 
 Still open at U3 (to verify when `app.mjs`, `api.mjs`, `index.html` land): key in module scope only and cleared after acceptance; no storage, cookie, URL, title, attribute or console use of the key; four fetch options on every fetch; `location.origin` next to the key field; `pagehide` and Forget key drop the key; no forbidden API (design 15.5 scan, `tests/unit/test_ui_assets.py` is not written yet); `<a>` attributes; the 100 ms re-render throttle; visible errors built only from `errors.mjs` text.
+
+## 18. M1.5 build review (U3 browser client)
+
+Scope: `ui/static/app.mjs`, `api.mjs`, `index.html`, `app.css`, and the CSP and headers in `ui/serve.py`. Result: no blocking finding. Source scan finds no HTML-string sink, string timer, storage, cookie, `console`, URL or history use anywhere in `ui/static/`.
+
+| Threat | Re-check against code | Status |
+|---|---|---|
+| T44 XSS, DOM sinks | `app.mjs` builds every node with `createElement`, `createTextNode`, `textContent`, `setAttribute` and `replaceChildren`. Model text reaches only text nodes, and the only attributes set from model-derived data are `href` (validated by `markdown.mjs`) and fixed `target`, `rel`, `referrerpolicy` on `<a>`. `index.html` has no inline script, `style=` or `on*` attribute. No `style-src 'unsafe-inline'`. CSP is unchanged: `default-src 'none'`, `script-src 'self'`, `connect-src 'self'`, `form-action 'none'`, `frame-ancestors 'none'`, `require-trusted-types-for 'script'`, `trusted-types 'none'`. No code path uses a Trusted Types sink | holds |
+| T45 key lifecycle | The key is a module variable in `api.mjs` only. It is sent only in the `Authorization` header of same-origin fetches (`redirect: 'error'`, `credentials: 'omit'`, `cache: 'no-store'`, `referrerPolicy: 'no-referrer'` in the single `call()`). The password field is cleared on acceptance; `forget()` runs on rejection, network error, 401 mid-session, Forget key and `pagehide`. Visible error text comes only from the fixed table in `errors.mjs`; server message text is parsed for token counts but never shown; no raw error object or header is rendered | holds |
+| T49 auto-retry | `waitThenDecide` takes a fresh `/readyz` after the countdown and passes it to `decide()`; an early poll reading of `ready` only shortens the wait, it never authorises a retry. Retry continues only on exactly `waking` or `ready`; a failed or unparseable fetch, any other status, and `retries >= 5` stop. Elapsed time is measured over the whole turn. Only `model_warming` and an empty-content network error enter the loop | holds |
+| T51 retention notice | Notice text comes from `noticeText(x-lls-tier, data-p0-days)`; days validated as a whole number 0 to 3650, 0 gives the not-stored text, unknown tier shows both texts, messages and completed answers are named | closed |
+| T46 clickjacking, T48 links | `frame-ancestors 'none'` plus `X-Frame-Options: DENY`; links carry `rel="noopener noreferrer nofollow"`, `referrerpolicy="no-referrer"`, and show the real host | holds |
+
+Open non-blocking items (hardening, no exposure today):
+
+- The key form (`index.html`) has no `method`. If the module script failed to load, a submit would be a GET carrying the key in the query string; today only `form-action 'none'` stops that. Suggested fix: `method="post"` on `#key-form` so the key could never reach a URL.
+- `api.authHeaders()` would send `Bearer null` if a request were made after `forget()`; harmless, but throwing on a null credential is a one-line check.
+- `newChat()` sets `busy = false` while the aborted turn is still unwinding, so its `finally` and `finishTurn` can clear `abortCtl` or `busy` for a turn started in that window (and show "Stopped." on the key screen after Forget key). No secret is involved; a cosmetic and state-hygiene issue.
+
+R40 to R42 stay as listed in section 16 (look-alike page, password-manager and extension exposure, Trusted Types is a backstop only).
