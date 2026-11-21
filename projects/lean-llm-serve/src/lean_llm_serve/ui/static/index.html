@@ -9,6 +9,48 @@
 <script type="module" src="/chat/app.mjs"></script>
 </head>
 <body>
-<main id="app">Placeholder page. The chat UI arrives in step U3.</main>
+<header>
+  <h1>lean-llm-serve chat</h1>
+  <p id="model-line" hidden></p>
+</header>
+
+<main id="app">
+  <section id="key-panel" aria-labelledby="key-title">
+    <h2 id="key-title">Enter your key</h2>
+    <form id="key-form">
+      <input type="text" name="username" value="lean-llm-serve" autocomplete="username" tabindex="-1" aria-hidden="true" class="visually-hidden">
+      <label for="key-input">API key</label>
+      <input type="password" id="key-input" name="password" autocomplete="current-password" spellcheck="false" autocapitalize="off" required>
+      <button type="submit" id="key-submit">Continue</button>
+    </form>
+    <p id="origin-line" class="hint"></p>
+    <p id="key-error" role="alert" class="error" hidden></p>
+  </section>
+
+  <section id="chat-panel" aria-label="Conversation" hidden>
+    <p id="notice" class="notice"></p>
+    <div id="thread"></div>
+    <p id="status" role="status" aria-live="polite" class="status"></p>
+    <div id="error-box" hidden>
+      <p id="error" role="alert" class="error"></p>
+      <div class="row">
+        <button type="button" id="retry-btn" hidden>Retry</button>
+        <button type="button" id="cut-btn" hidden>Continue with recent turns only</button>
+        <button type="button" id="new-from-error-btn" hidden>New chat</button>
+      </div>
+    </div>
+    <form id="composer">
+      <label for="input" class="visually-hidden">Message</label>
+      <textarea id="input" dir="auto" rows="3" placeholder="Type a message"></textarea>
+      <div class="row">
+        <button type="submit" id="send-btn">Send</button>
+        <button type="button" id="stop-btn" hidden>Stop</button>
+        <button type="button" id="regen-btn" hidden>Regenerate</button>
+        <button type="button" id="new-btn">New chat</button>
+        <button type="button" id="forget-btn">Forget key</button>
+      </div>
+    </form>
+  </section>
+</main>
 </body>
 </html>

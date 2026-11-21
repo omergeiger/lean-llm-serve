@@ -1,30 +1,31 @@
 ## Last Updated
-2026-11-21T07:44:11Z
+2026-11-21T07:56:50Z
 
 ## Current Phase
 Build
 
 ## What We Did This Cycle
-- Gate 2 (M1.5) answered: architect marked ADR-0008 and ADR-0009 Accepted, accepted the ADR-0005/0006 amendment notes, applied R-S-1..3, accepted R-S-4..13 (except nosniff on existing API and autocomplete=off), refreshed design.md 15 and build-plan 11 (U1..U6). Phase advanced Design -> Build.
-- Backend-engineer built U1 (/chat fixed file list, security headers, UI_ENABLED, x-lls-tier) and U2 (pure JS modules + 86 Node tests). pytest 563 passed, 1 deselected; ruff clean; node 86/86.
-- QA partial gate: no defects, leanness 12/12, ADVANCE to U3. Live-server smoke deferred to U4/U6.
+- Security-engineer reviewed U1/U2: no blocking findings; added markdown invariant fuzz test and threat-model section 17.
+- Backend-engineer built U3 (index.html, app.css, api.mjs, app.mjs, icon.svg), test_ui_assets.py, retry hint clamp to 600 s. pytest 824 passed, 1 deselected; ruff clean; node 89/89.
+- QA partial gate: ADVANCE to U4, leanness 12/12; live mock smoke of /chat and assets OK; no browser run (static checks only).
+- PM FR-46 clarification deferred again (3-agent cap).
 - Token-shape scan clean, no redactions.
-- Acknowledged directives: O6, D1, D3, D4, D6, D9, D10
+- Acknowledged directives: O6, D1, D3, D6, D9, D10
 
 ## Key Decisions
-- M1.5 design approved by human; ADR-0008/0009 Accepted. No new runtime dependency; Node is a dev-time test runner only.
-- Security review of markdown.mjs, retry.mjs and U1 headers is still owed (3-agent cap this cycle).
+- U3 page built with no new runtime dependency; in-browser behaviour is unverified until the human checklist (FR-50), which does not block Release-ready.
+- Security review of app.mjs/api.mjs (U3) is still owed.
 
 ## Next Action
-Security-engineer reviews U1/U2 (headers, markdown.mjs, retry.mjs), then backend-engineer builds U3 (page: index.html, app.css, app.mjs, api.mjs, icon.svg) with qa-reviewer. PM applies the FR-46 wording clarification (architect's text) as a clarification, not a new version.
+Security-engineer reviews U3 (app.mjs, api.mjs, DOM sinks, key lifecycle), PM applies the FR-46 wording clarification, then backend-engineer builds U4 (remaining UI items per build-plan 11) with qa-reviewer.
 
 ## Team State
-Build: M1.5 U1, U2 done and partially gated; U3 next. M1 unchanged and release-ready.
+Build: M1.5 U1-U3 done and partially gated; U4 next. M1 unchanged and release-ready.
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1 done, U2 done, U3-U6 not started
-Last quality gate: PASS (cycle 34, M1); partial PASS on M1.5 U1+U2 (cycle 37), exit gate not run
+Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1, U2, U3 done, U4-U6 not started
+Last quality gate: PASS (cycle 34, M1); partial PASS on M1.5 U1-U3 (cycle 38), exit gate not run
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -100,6 +101,8 @@ Last quality gate: PASS (cycle 34, M1); partial PASS on M1.5 U1+U2 (cycle 37), e
 - AD-71 (c37): U2 interpretations: item state `cut` = left out by "continue with recent turns only"; bare https URLs in markdown are linkified via parsed URL (no userinfo); emphasis uses `*`/`**` only; `[text](url)` limited to 2048 chars without spaces or `)`. ui/static/markdown.mjs, conversation.mjs.
 - AD-72 (c37): Node UI tests run with the quoted glob `node --test "tests/ui/*.test.mjs"` (directory form fails on Node v25.8.1); pytest wrapper fails, not skips, if node is missing. tests/unit/test_ui_js.py.
 
+- AD-73 (c38): a turn failing before any answer text is removed from the thread and its message returned to the input (Send is the retry); with partial text it stays marked failed with a Retry button. ui/static/app.mjs.
+- AD-74 (c38): retry-after hint is clamped to 600 s in the retry time limit (security non-blocking suggestion). retry.mjs.
 
 
 ## Open Questions

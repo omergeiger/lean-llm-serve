@@ -195,3 +195,31 @@ def test_m1_api_responses_carry_none_of_the_ui_headers():
     assert [r.status_code for r in responses] == [200, 200, 200, 200, 404]
     for r in responses:
         assert not UI_HEADER_NAMES & set(r.headers)
+
+
+@pytest.mark.parametrize("path", paths())
+def test_every_served_file_is_non_empty(path):
+    r = ui_client().get(path)
+    assert r.status_code == 200 and len(r.content) > 0
+
+
+def test_served_page_links_only_to_served_files_and_the_icon_is_svg():
+    import re
+
+    c = ui_client()
+    html = c.get("/chat").text
+    refs = re.findall(r'(?:href|src)="(/chat/[^"]+)"', html)
+    assert "/chat/app.mjs" in refs and "/chat/app.css" in refs
+    for ref in refs:
+        assert c.get(ref).status_code == 200, ref
+    assert c.get("/chat/icon.svg").text.lstrip().startswith("<svg")
+
+
+def test_module_imports_resolve_to_served_files():
+    import re
+
+    c = ui_client()
+    for name in serve.FILES:
+        if name.endswith(".mjs"):
+            for target in re.findall(r"from '\./([a-z]+\.mjs)'", c.get(f"/chat/{name}").text):
+                assert target in serve.FILES, f"{name} imports {target}"

@@ -1,0 +1,33 @@
+:root { color-scheme: light dark; --accent: #2b5fd9; --muted: #6b7280; --line: #c9ced6; --bad: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --muted: #9aa3b2; --line: #3a4150; --bad: #ff8a80; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header, main { max-inline-size: 48rem; margin-inline: auto; padding-inline: 1rem; }
+h1 { font-size: 1.25rem; margin-block: 1rem 0.25rem; }
+h2 { font-size: 1.1rem; }
+.visually-hidden { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+label { display: block; margin-block: 0.5rem 0.25rem; }
+input[type="password"], textarea { inline-size: 100%; padding: 0.5rem; font: inherit; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+textarea { resize: vertical; }
+button { font: inherit; padding: 0.5rem 0.9rem; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; min-block-size: 2.5rem; }
+button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-block: 0.5rem; }
+.hint, .status, .notice { color: var(--muted); font-size: 0.9rem; }
+.notice { border-inline-start: 3px solid var(--line); padding-inline-start: 0.6rem; }
+.error { color: var(--bad); }
+#thread { display: flex; flex-direction: column; gap: 0.75rem; margin-block: 1rem; }
+.msg { padding: 0.5rem 0.75rem; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.msg.user { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.msg.cut { opacity: 0.5; }
+.msg p, .msg ul, .msg ol { margin-block: 0.4rem; }
+.msg .plain { white-space: pre-wrap; margin: 0; }
+.msg pre { overflow-x: auto; padding: 0.5rem; margin-block: 0.4rem; border-radius: 6px; background: color-mix(in srgb, var(--muted) 15%, transparent); }
+.msg code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; unicode-bidi: isolate; }
+.msg pre code { unicode-bidi: normal; }
+.msg .tag { display: inline-block; font-size: 0.8rem; color: var(--muted); margin-inline-end: 0.5rem; }
+.msg .copy { min-block-size: 0; padding: 0.15rem 0.5rem; font-size: 0.8rem; }
+.note-line { color: var(--muted); font-style: italic; font-size: 0.9rem; margin: 0; }
+@media (max-width: 480px) { header, main { padding-inline: 0.6rem; } button { flex: 1 1 auto; } }

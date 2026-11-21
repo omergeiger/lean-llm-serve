@@ -65,3 +65,8 @@ test('time limit is 300 s plus the retry-after hint', () => {
 test('Stop wins over everything', () => {
   assert.equal(d({ stopped: true, fresh: ok('ready') }), 'stop');
 });
+
+test('the retry-after hint is clamped to 600 s in the time limit', () => {
+  assert.equal(d({ elapsedS: 900, retryAfterS: 1e9 }), 'retry');
+  assert.equal(d({ elapsedS: 900.5, retryAfterS: 1e9 }), 'stop');
+});
