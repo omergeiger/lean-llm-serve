@@ -10,14 +10,28 @@ Day = UTC day of the injected clock's wall time.
 
 from __future__ import annotations
 
+import datetime
+
 from .clock import Clock
 from .limits import seconds_to_utc_midnight, utc_day
 from .store import Store
+
+REQUESTS_KEEP_DAYS = 30  # retention of the `requests` metadata table
+REQUESTS_MAX_PER_KEY_DAY = 20000  # recorded rows per key per UTC day (bounds table growth from a spamming valid key)
+
+
+def parse_day(day: str) -> str:
+    """Strict YYYY-MM-DD (ASCII, zero padded, real date) or ValueError. Returns the canonical string."""
+    if len(day) == 10 and day.isascii() and datetime.date.fromisoformat(day).isoformat() == day:
+        return day
+    raise ValueError("day must be YYYY-MM-DD")
 
 
 class WakeLedger:
     def __init__(self, store: Store, clock: Clock) -> None:
         self.db, self.clock = store.conn, clock
+        self._rows: dict[tuple[str, str], int] = {}  # (key_id, day) -> rows recorded since start
+        self._pruned_day = ""
 
     def _day(self) -> str:
         return utc_day(self.clock.wall())
@@ -86,3 +100,48 @@ class WakeLedger:
     def gpu_s_today(self, key_id: str) -> float:
         row = self.db.execute("SELECT gpu_s FROM usage_daily WHERE key_id = ? AND day = ?", (key_id, self._day())).fetchone()
         return float(row[0]) if row else 0.0
+
+    # -- request metadata and report -----------------------------------------------------
+
+    def record_request(self, key_id: str, tier: str, status: str, *, error_code: str | None = None,
+                       stream: bool = False, prompt_tokens: int = 0, completion_tokens: int = 0,
+                       queue_wait_ms: int = 0, duration_ms: int = 0) -> None:
+        """One metadata row per request of any tier (FR-23). Never content. Bounded: per-key daily row cap,
+        30-day retention (pruned once per UTC day)."""
+        day = self._day()
+        n = self._rows.get((key_id, day), 0)
+        if n >= REQUESTS_MAX_PER_KEY_DAY:
+            return
+        if self._pruned_day != day:
+            self._pruned_day = day
+            self._rows = {}
+            self.db.execute("DELETE FROM requests WHERE ts < ?", (int(self.clock.wall()) - REQUESTS_KEEP_DAYS * 86400,))
+        self._rows[(key_id, day)] = n + 1
+        self.db.execute(
+            "INSERT INTO requests (ts, key_id, tier, status, error_code, stream, prompt_tokens, completion_tokens,"
+            " queue_wait_ms, duration_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (int(self.clock.wall()), key_id, tier, status, error_code, int(stream), prompt_tokens, completion_tokens,
+             queue_wait_ms, duration_ms),
+        )
+
+    def report(self, day: str | None = None, p1_allowance_s: float | None = None) -> dict:
+        """Usage for one UTC day: per-key figures, awake split and wake counts (all read from the tables)."""
+        day = parse_day(day) if day else self._day()
+        t0 = int(datetime.datetime.fromisoformat(day).replace(tzinfo=datetime.UTC).timestamp())  # UTC midnight
+        keys = self.db.execute(
+            "SELECT u.key_id, COALESCE(k.name, u.key_id) AS name, COALESCE(k.tier, '?') AS tier,"
+            " u.requests, u.tokens, u.gpu_s,"
+            " (SELECT COUNT(*) FROM wakes w WHERE w.key_id = u.key_id AND w.started_at >= ? AND w.started_at < ?) AS wakes"
+            " FROM usage_daily u LEFT JOIN keys k ON k.id = u.key_id WHERE u.day = ? ORDER BY u.gpu_s DESC, name",
+            (t0, t0 + 86400, day),
+        ).fetchall()
+        awake = self.db.execute("SELECT p0_s, p1_only_s FROM awake_daily WHERE day = ?", (day,)).fetchone()
+        p0_s, p1_s = (float(awake[0]), float(awake[1])) if awake else (0.0, 0.0)
+        out: dict = {
+            "day": day,
+            "keys": [dict(r) for r in keys],
+            "awake": {"p0_s": round(p0_s, 1), "p1_only_s": round(p1_s, 1)},
+        }
+        if p1_allowance_s is not None:
+            out["awake"]["p1_allowance_s"] = p1_allowance_s
+        return out

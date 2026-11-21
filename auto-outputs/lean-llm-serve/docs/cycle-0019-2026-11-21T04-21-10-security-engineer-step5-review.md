@@ -1,0 +1,2 @@
+# Security-engineer: step 5 review
+/admin/usage authz verified (P1 403, none 401, no hashes or content in output); SQL parameterized. Fixed: strict `parse_day`; per-key cap of 20000 recorded requests per UTC day plus 30-day prune; `ok` recorded only after schema validation; added test that recording failure never breaks a request. Threat-model T43 added. Result: 318 passed, ruff clean. Residuals low: cap counter in memory, synchronous insert.

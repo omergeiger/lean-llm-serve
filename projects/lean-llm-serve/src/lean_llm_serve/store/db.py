@@ -64,6 +64,24 @@ MIGRATIONS: tuple[str, ...] = (
     );
     ALTER TABLE usage_daily ADD COLUMN gpu_s REAL NOT NULL DEFAULT 0;
     """,
+    # 3: request metadata, all tiers (FR-23). Ids, counts and timings only: never prompt, output,
+    # session_id or user text (P1 content is never stored, SM-7).
+    """
+    CREATE TABLE requests (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts                INTEGER NOT NULL,
+        key_id            TEXT NOT NULL,
+        tier              TEXT NOT NULL CHECK (tier IN ('P0', 'P1')),
+        status            TEXT NOT NULL CHECK (status IN ('ok', 'error', 'client_gone')),
+        error_code        TEXT,
+        stream            INTEGER NOT NULL DEFAULT 0,
+        prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+        completion_tokens INTEGER NOT NULL DEFAULT 0,
+        queue_wait_ms     INTEGER NOT NULL DEFAULT 0,
+        duration_ms       INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX requests_ts ON requests (ts);
+    """,
 )
 
 

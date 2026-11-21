@@ -1,0 +1,2 @@
+# QA-reviewer: steps 1-5 gate
+`.venv/bin/python -m pytest -q` -> 318 passed in 1.08s; `.venv/bin/ruff check .` -> All checks passed!; compileall exit 0; token-shape scan clean; mock smoke run OK and stopped. Leanness 11/12. Items 7 (api.md, operator-guide.md missing) and 8 (FR/NFR test table) fail and are carried to step 13. Step 5 ACCEPTED. Note: `ruff format --check` would reformat 22 files; format is not configured, not a gate.

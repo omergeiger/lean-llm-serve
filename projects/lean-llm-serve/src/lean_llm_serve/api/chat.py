@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import secrets
 import time
 from collections.abc import AsyncIterator
@@ -19,6 +20,7 @@ from ..errors import ApiError
 from ..structured import validate_output
 from ..validate import parse_chat_request
 
+log = logging.getLogger("lean_llm_serve")
 _DONE = b"data: [DONE]\n\n"
 
 
@@ -80,12 +82,43 @@ async def _unless_disconnected(request: Request, coro: Any) -> Any:
 
 
 async def chat_completions(request: Request) -> JSONResponse | StreamingResponse:
+    box: dict[str, Any] = {}
+    try:
+        return await _chat(request, box)
+    except ApiError as exc:
+        if "rec" in box:
+            box["rec"]("error", error_code=exc.code)
+        raise
+    except Exception:
+        if "rec" in box:
+            box["rec"]("error", error_code="internal_error")
+        raise
+
+
+async def _chat(request: Request, box: dict[str, Any]) -> JSONResponse | StreamingResponse:
     st = request.app.state
     settings, clock = st.settings, st.clock
     started = clock.now()
 
     guard.check_content_length(request, settings.max_body_bytes)  # cheap, before any auth work
     ident = deps.identity(request)
+    recorded = False
+
+    def rec(status: str, *, error_code: str | None = None, stream: bool = False, prompt: int = 0,
+            completion: int = 0, wait_ms: int = 0) -> None:
+        """FR-23: one metadata row per authenticated request, once. A write failure never fails the request."""
+        nonlocal recorded
+        if recorded:
+            return
+        recorded = True
+        try:
+            st.ledger.record_request(ident.key_id, ident.tier, status, error_code=error_code, stream=stream,
+                                     prompt_tokens=prompt, completion_tokens=completion, queue_wait_ms=wait_ms,
+                                     duration_ms=int((clock.now() - started) * 1000))
+        except Exception:
+            log.warning("request_record_failed")
+
+    box["rec"] = rec
     raw = await guard.read_body(request, settings.max_body_bytes)
     try:
         body = json.loads(raw)
@@ -118,6 +151,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
         res.settle(comp.usage.total_tokens)
         if parsed.request.json_schema is not None:
             validate_output(comp.text, parsed.request.json_schema)  # FR-3: never a success with invalid JSON
+        rec("ok", prompt=comp.usage.prompt_tokens, completion=comp.usage.completion_tokens, wait_ms=lease.queue_wait_ms)
         return JSONResponse(
             {
                 "id": cid,
@@ -159,6 +193,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
         # have generated up to the reservation and a non-streaming caller cannot be metered, so keep it all
         # (otherwise hanging up just before the end would make unlimited generation free of quota).
         res.settle(res.reserved if admitted else prompt_tokens)
+        rec("client_gone", prompt=prompt_tokens)
         return Response(status_code=499)
     except BaseException:
         res.settle(0)  # rejected or failed before any output reached the caller
@@ -193,6 +228,9 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
             return
         state.done = True
         res.settle(state.final.total_tokens if state.final else prompt_tokens + state.streamed)
+        u = state.final
+        rec("ok" if u else "client_gone", stream=True, prompt=u.prompt_tokens if u else prompt_tokens,
+            completion=u.completion_tokens if u else state.streamed, wait_ms=lease.queue_wait_ms)
         lease.release()
         with contextlib.suppress(Exception):
             await agen.aclose()

@@ -1,6 +1,6 @@
 """`lls`: operator CLI (argparse, stdlib only). Runs against the same SQLite file as the service.
 
-Step 2 ships `lls keys create|list|set|revoke|export`. Later steps add content, usage,
+Step 2 ships `lls keys create|list|set|revoke|export`, step 5 `lls usage`. Later steps add content,
 budget, engine and alerts subcommands here. A new key's secret is printed once, on stdout;
 it is stored only as a hash and cannot be shown again.
 """
@@ -20,6 +20,7 @@ from .auth import KeyManagementError, KeyStore
 from .clock import RealClock
 from .config import ConfigError, load_settings
 from .store import Store
+from .wakes import WakeLedger, parse_day
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -42,7 +43,24 @@ def _parser() -> argparse.ArgumentParser:
     r = keys.add_parser("revoke", help="revoke a key (refused within 30 s)")
     r.add_argument("name")
     keys.add_parser("export", help="print names, tiers and hashes as JSON (no secrets)")
+    u = sub.add_parser("usage", help="per-key usage, GPU seconds, wakes and awake time for a UTC day")
+    u.add_argument("--day", help="YYYY-MM-DD (default: today, UTC)")
+    u.add_argument("--json", action="store_true", help="print JSON")
     return p
+
+
+def _usage(args: argparse.Namespace, settings: object, store: Store, out: TextIO) -> None:
+    rep = WakeLedger(store, RealClock()).report(args.day, settings.p1_awake_allowance_min_per_day * 60)  # type: ignore[attr-defined]
+    if args.json:
+        json.dump(rep, out, indent=2)
+        out.write("\n")
+        return
+    print(f"usage for {rep['day']} (UTC)", file=out)
+    print(f"{'NAME':<34}{'TIER':<6}{'REQS':<8}{'TOKENS':<10}{'GPU_S':<10}WAKES", file=out)
+    for k in rep["keys"]:
+        print(f"{k['name']:<34}{k['tier']:<6}{k['requests']:<8}{k['tokens']:<10}{k['gpu_s']:<10.1f}{k['wakes']}", file=out)
+    a = rep["awake"]
+    print(f"awake: P0 {a['p0_s']:.0f} s, P1-only {a['p1_only_s']:.0f} s of {a['p1_allowance_s']:.0f} s allowance", file=out)
 
 
 def _date(ts: int | None) -> str:
@@ -92,8 +110,17 @@ def main(
         return 2
     store = Store.open(database_path(settings))
     try:
-        ks = KeyStore(store, RealClock(), max_invited=settings.max_invited_keys)
-        _keys(args, ks, out, err)
+        if args.group == "usage":
+            if args.day:
+                try:
+                    parse_day(args.day)
+                except ValueError:
+                    print("error: --day must be YYYY-MM-DD", file=err)
+                    return 1
+            _usage(args, settings, store, out)
+        else:
+            ks = KeyStore(store, RealClock(), max_invited=settings.max_invited_keys)
+            _keys(args, ks, out, err)
     except KeyManagementError as exc:
         print(f"error: {exc}", file=err)
         return 1

@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from .api.admin import admin_usage
 from .api.chat import chat_completions
 from .api.health import healthz, readyz
 from .api.models import list_models
@@ -154,6 +155,7 @@ def create_app(
             Route("/healthz", healthz, methods=["GET"]),
             Route("/readyz", readyz, methods=["GET"]),
             Route("/v1/models", list_models, methods=["GET"]),
+            Route("/admin/usage", admin_usage, methods=["GET"]),
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),
         ],
         lifespan=lifespan,
