@@ -112,3 +112,15 @@ def test_requests_are_counted_per_day():
     lim.reserve(P1, 5)
     row = lim.db.execute("SELECT requests, tokens FROM usage_daily WHERE key_id = 'k1'").fetchone()
     assert (row["requests"], row["tokens"]) == (2, 10)
+
+
+def test_input_limit_message_keeps_the_form_the_web_page_reads():
+    """trim.mjs (M1.5, FR-42) parses `input is N tokens; the P<n> input limit is M` out of this message."""
+    import re
+
+    lim, _ = make(P1_MAX_INPUT_TOKENS="100", P0_MAX_INPUT_TOKENS="200")
+    for tier, n, m in (("P1", 101, 100), ("P0", 250, 200)):
+        with pytest.raises(ApiError) as e:
+            lim.check_input(tier, n)
+        assert re.fullmatch(rf"input is {n} tokens; the {tier} input limit is {m}", e.value.message)
+        assert e.value.param == "messages"

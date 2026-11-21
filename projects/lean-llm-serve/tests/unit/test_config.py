@@ -209,3 +209,20 @@ def test_retention_file_problems_refuse_startup_naming_the_field(tmp_path, text,
 def test_retention_missing_file_refuses_startup(tmp_path):
     with pytest.raises(ConfigError, match="RETENTION_TIER_FILE: cannot read the file"):
         make_settings(RETENTION_TIER_FILE=str(tmp_path / "nope.toml"))
+
+
+# ---- M1.5: UI_ENABLED ------------------------------------------------------------------------
+
+
+def test_ui_enabled_defaults_on_and_zero_turns_it_off():
+    assert make_settings().ui_enabled is True
+    assert make_settings(UI_ENABLED="").ui_enabled is True
+    assert make_settings(UI_ENABLED="1").ui_enabled is True
+    assert make_settings(UI_ENABLED="0").ui_enabled is False
+
+
+@pytest.mark.parametrize("bad", ["yes", "true", "2", "-1", "off"])
+def test_ui_enabled_invalid_value_is_a_startup_error(bad):
+    with pytest.raises(ConfigError, match="UI_ENABLED: must be 0 or 1") as ei:
+        make_settings(UI_ENABLED=bad)
+    assert bad not in str(ei.value)

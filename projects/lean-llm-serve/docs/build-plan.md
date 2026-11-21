@@ -287,15 +287,85 @@ If H-B is too large for one backend-engineer turn, H8 moves to H-C (it is indepe
 
 ## 11. M1.5 build plan (web chat UI)
 
-Starts only after the M1.5 Gate 2 accepts ADR-0008 and ADR-0009 (design.md section 15). PRD v5, FR-35 to FR-53, NFR-14 to NFR-20, SM-8 to SM-10. The section 1 rules still apply, plus: no new runtime dependency, no build step, no npm packages; Node is used only as a dev-time test runner (`node --test`, already on the Mac); the M1 suite passes with no assertion changed (FR-52). Each step ends with the qa-reviewer's gate; steps marked (security) also get a security-engineer review.
+Refreshed in cycle 37. M1.5 Gate 2 approved the design (2026-11-21): ADR-0008 and ADR-0009 `Accepted`, the ADR-0005/0006 amendment notes accepted, R-S-1 to R-S-3 applied and R-S-4 to R-S-13 decided (design.md 15.10). **Build starts now with U1 and U2 in parallel.** Design source: design.md section 15. PRD v5, FR-35 to FR-53, NFR-14 to NFR-20, SM-8 to SM-10.
 
-| # | Step | Owner (review) | PRD | Done when |
-|---|---|---|---|---|
-| U1 | **Server side.** `ui/serve.py`: allow-list routes `/chat` and `/chat/<file>`, files read at startup, fixed content types, the 15.2 header set on UI responses only, ETag/304, GET/HEAD; `UI_ENABLED` in `config` and `.env.example`; `package-data` line; `x-lls-tier` on `GET /v1/models`; placeholder `index.html` so the routes test end to end | backend-engineer (security) | FR-35, FR-46 (header), FR-52, NFR-20 | `test_ui_static.py` passes; M1 suite unchanged and green |
-| U2 | **Pure JS modules and Node tests.** `sse.mjs`, `errors.mjs`, `retry.mjs`, `trim.mjs`, `markdown.mjs`, `conversation.mjs`; `tests/ui/*.test.mjs`; `tests/unit/test_ui_js.py` launcher; FR-7 message contract case in `test_limits.py` | backend-engineer (security for `markdown.mjs`) | FR-38, FR-39, FR-42, FR-43, FR-44, FR-53 | All Node tests pass through pytest; adversarial markdown inputs under 200 ms |
-| U3 | **Page.** `index.html`, `app.css`, `api.mjs`, `app.mjs`, `icon.svg`: key flow, send and Enter rules, streaming render per frame, Stop, New chat, Forget key, waiting and warming status with readiness polling only while waiting, auto-retry, errors, too-long flow, tier notice, Copy, Regenerate, leave-page prompt, `dir="auto"`, live regions; `test_ui_assets.py` (size, allow-list, external URLs, forbidden APIs, secret-scan pattern) | backend-engineer (security) | FR-36 to FR-49, FR-53, NFR-15, NFR-17 to NFR-19 | Asset tests pass; total under 100 KB; quick local look with the mock engine recorded in the report |
-| U4 | **Live-server tests.** `test_ui_live.py` against a real uvicorn subprocess with the mock engine: SM-10 (20 trials running, 20 queued), SM-9 store check, SM-8 local; `tests/smoke.sh` also fetches `/chat` | backend-engineer (qa) | FR-40, FR-41, SM-8 to SM-10, NFR-16 (local) | Pass in the default suite, under 30 s added; no process left running |
-| U5 | **Docs and runbook.** Chat UI sections in `onboarding.md` and `operator-guide.md` (address `https://<gateway-ip>/chat`, key held in page memory, nothing kept across reloads, tier notices, cold start, errors, check the exact address, password managers on shared computers, `UI_ENABLED`, the static "30 days" note); `api.md` documents `x-lls-tier` on `GET /v1/models`; `docs/ui-manual-checklist.md`; RUNBOOK step "run the UI manual checklist at first M1.5 deploy" (human); `traceability.md` rows FR-35 to FR-53, NFR-14 to NFR-20, SM-8 to SM-10 | docs-writer, infra-engineer for the RUNBOOK line (security for wording) | FR-50, FR-51 | Every M1.5 item maps to a test or a checklist line |
-| U6 | **Threat model and exit gate.** Security-engineer adds the M1.5 entries (design.md 15.7) to `threat-model.md`; qa runs the full gate, leanness score and PRD coverage | security-engineer, qa-reviewer | all M1.5 | PASS; Build -> Harden for M1.5 |
+Rules (in addition to section 1): no new runtime dependency, no build step, no npm packages; Node is a dev-time test runner only (`node --test`, already at `/opt/homebrew/bin/node`); the CSP (no inline script, no `eval`, Trusted Types) is never weakened; the M1 suite passes with no assertion changed (FR-52); every test runs on the Mac with the mock engine and no network. Each step ends with the qa-reviewer's gate; steps marked (security) also get a security-engineer review. No em dashes in any file.
 
-Order: U1 and U2 can run in parallel (separate files); U3 needs both; U4 needs U3; U5 can start after U3; U6 last. Interpretations to record as assumed decisions: design.md 15.6.
+Order: U1 and U2 in parallel (separate files); U3 needs both; U4 needs U3; U5 can start after U3; U6 last.
+
+### U1 - Server side (backend-engineer; security review)
+
+Files: `src/lean_llm_serve/ui/__init__.py`, `ui/serve.py` (about 70 lines), `ui/static/index.html` (placeholder page with the final `<script type="module" src="/chat/app.mjs">` tag and the `data-p0-days` placeholder; U3 completes it), `api/models.py`, `app.py` (route wiring), `config.py`, `.env.example`, `pyproject.toml` (package-data), tests below.
+
+1. **Fixed file list** in `serve.py`, a tuple in code (not a directory scan): `index.html`, `app.css`, `app.mjs`, `api.mjs`, `sse.mjs`, `errors.mjs`, `retry.mjs`, `trim.mjs`, `markdown.mjs`, `conversation.mjs`, `icon.svg`. Content types by suffix as design.md 15.2. Read once at startup with `importlib.resources`; a missing listed file is a startup error naming the file. Until U3 lands, the not-yet-written files exist as empty stubs so startup and tests work.
+2. **Routes** only when `UI_ENABLED` is on: `GET|HEAD /chat` -> `index.html`, `GET|HEAD /chat/<name>` for each listed name, exact string match. Everything else keeps the M1 JSON 404. The handler calls no `deps.identity`, throttle, quota or store code.
+3. **Retention days (R-S-2):** at startup replace the single `__P0_CONTENT_DAYS__` in `index.html` with `str(settings.retention["P0"][0])`; startup error if the placeholder count is not exactly 1. ETag (first 16 hex of SHA-256) computed after substitution.
+4. **Headers** on UI responses only (200, HEAD, 304): the design.md 15.2 table, including `object-src 'none'` in the CSP and `Permissions-Policy` (R-S-4). One module-level constant per header so tests import and compare the exact string. `If-None-Match` equal to the ETag -> 304 with no body.
+5. **`UI_ENABLED`** in `config.py` (boolean, default `1`, same parser and error style as other flags) and in `.env.example` with a one-line comment.
+6. **`x-lls-tier`** on `GET /v1/models`: `list_models` sets the header to the authenticated identity's tier (`P0` or `P1`). Body, status and errors unchanged.
+
+Acceptance (all must pass):
+- `tests/integration/test_ui_static.py`: each listed file -> 200, exact content type, exact header set on 200, HEAD and 304; CSP equals the 15.2 constant and contains no `unsafe-inline`, `unsafe-eval` or `*`; no `Set-Cookie`; HEAD has no body; ETag 304 round trip.
+- Same file: `/`, `/chat/`, `/chat/x`, `/chat/../app.py`, `/chat/%2e%2e/app.py`, `/chat/app.mjs;x`, `/CHAT` -> M1 JSON 404 `not_found`; `POST /chat` -> the M1 JSON method error; `UI_ENABLED=0` -> `/chat` 404.
+- Same file: served `index.html` has `data-p0-days="30"` by default and `"7"` with a `RETENTION_TIER_FILE` setting P0 content days to 7; the ETag differs between the two; a source `index.html` with zero or two placeholders fails startup.
+- Same file: 20 static requests with no key leave the failed-auth throttle and quota counters unchanged (R-S-10).
+- Same file: `GET /v1/models` returns `x-lls-tier: P0` for an admin key and `P1` for an invited key; M1 API responses (`/v1/models`, `/healthz`, `/readyz`, a chat completion, a 404) carry none of the UI headers.
+- `tests/unit/test_config.py` (added cases): `UI_ENABLED` default on, `0` off, invalid value is a startup error.
+- Full M1 suite green with no assertion changed; `ruff check .` and `ruff format --check .` clean.
+
+### U2 - Pure JS modules and Node tests (backend-engineer; security review of `markdown.mjs`, `retry.mjs`)
+
+Files: `ui/static/sse.mjs`, `errors.mjs`, `retry.mjs`, `trim.mjs`, `markdown.mjs`, `conversation.mjs` (the tier-notice text helper lives in `errors.mjs`, so the U1 file list is unchanged); `tests/ui/*.test.mjs`; `tests/unit/test_ui_js.py`; one case in `tests/unit/test_limits.py`. No DOM access in these modules.
+
+1. `retry.mjs` (R-S-3): `decide({fresh, retries, elapsedS, retryAfterS, stopped})` returns `retry` or `stop`. `fresh` is the result of the fetch made immediately before the retry: continue only for HTTP 200, a parsed JSON object, and `engine` exactly `"waking"` or `"ready"`; everything else stops. Stop when `retries` is already 5, when `elapsedS > 300 + retryAfterS`, or when `stopped`.
+2. `markdown.mjs`: subset of design.md 15.4; bidi controls stripped from link text, URLs and inline code (R-S-5, R-S-12); links only `http:`/`https:` with no userinfo, `href` from `url.href`, host suffix from `url.host` (R-S-5); emphasis nesting 3, list nesting 1, 20,000 nodes per turn, rest as one text node (R-S-9).
+3. Tier notice text (R-S-1, R-S-2): `noticeText(tier, p0DaysRaw)` returns the design.md 15.4 strings: P0 with N 1 to 3650 names "Your messages and the completed answers" and N days ("1 day" for 1); N 0 gives the not-stored text; missing or invalid N gives the "operator's retention period (30 days by default)" fallback; P1 text; unknown tier gives both.
+4. `sse.mjs`, `errors.mjs` (FR-8 map), `trim.mjs`, `conversation.mjs` as design.md 15.3 and 15.4.
+
+Acceptance:
+- `tests/ui/*.test.mjs` cover every row of the design.md 15.5 Node test list, including: retry table (fresh `waking` and `ready` continue; `asleep`, `draining`, `"Ready"`, `""`, missing `engine`, non-JSON, HTTP 503, fetch error stop; stale `waking` then fresh `asleep` stops; `ready` flapping to `asleep` stops; 6th retry refused; time limit; Stop); notice texts for N = 30, 1, 0, missing, `"abc"`, `"-1"`, `"99999"`, and P1; every P0 stored variant contains "messages"; links (parsed `href`, host suffix, userinfo as text, IDN host as punycode, `javascript:`/`data:` as text, bidi stripped); adversarial inputs (50k `*`, 50k `[`, 1 MB on one line, deep nested lists) each parse in under 200 ms and respect the node cap.
+- `tests/unit/test_ui_js.py` runs `node --test tests/ui/` with a 60 s timeout and fails (not skips) with a clear message if `node` is missing.
+- `test_limits.py` contract case pins the FR-7 message form `input is N tokens; the P<n> input limit is M`.
+- Full suite green; ruff clean.
+
+### U3 - Page (backend-engineer; security review)
+
+Files: `ui/static/index.html` (final), `app.css`, `api.mjs`, `app.mjs`, `icon.svg`; `tests/unit/test_ui_assets.py`.
+
+1. `api.mjs`: key in module scope only; every `fetch` sets `redirect: 'error'`, `credentials: 'omit'`, `cache: 'no-store'`, `referrerPolicy: 'no-referrer'` (R-S-7); `ready()` returns a structured result (status, parsed body or error) for `retry.mjs`.
+2. `app.mjs`: behavior of design.md 15.4: key flow with `location.origin` shown (R-S-8), key field `spellcheck="false"` `autocapitalize="off"` `autocomplete="current-password"`; Forget key and `pagehide` drop the key reference (R-S-13); readiness fetched immediately before each automatic retry and fed to `retry.mjs` (R-S-3); notice from `x-lls-tier` and `document.documentElement.dataset.p0Days` via the U2 helper (R-S-1, R-S-2); active-turn re-render at most every 100 ms (R-S-9); visible errors never include raw error objects or headers (R-S-7); Stop, New chat, Copy, Regenerate, leave-page prompt, too-long flow, `dir="auto"`, live regions.
+3. Nodes built with `createElement` and `textContent` only.
+
+Acceptance:
+- `tests/unit/test_ui_assets.py`: total size of `ui/static/` at most 100 KB (NFR-15); file list in `serve.py` equals the directory contents; no absolute external URL; the full forbidden-API list of design.md 15.5 (including the R-S-6 additions and bracket forms) absent from every `.mjs` and `.html`; no inline `<script>` body, no `style=`, no `on*=` attribute in HTML; `icon.svg` has no `<script>`, no `on*` attribute, no `href`/`xlink:href` to another origin; exactly one `__P0_CONTENT_DAYS__` in `index.html`; every `fetch(` call in `api.mjs` sets the four R-S-7 options; no `fetch(` outside `api.mjs`; gate secret-scan pattern clean.
+- `test_ui_static.py` still green with the real files.
+- Report records a quick local look: `UI_ENABLED=1` with the mock engine on 127.0.0.1, key accepted, a streamed answer, Stop, the P0 notice showing the configured days; process stopped before the cycle ends.
+- Full suite green; ruff clean.
+
+### U4 - Live-server tests (backend-engineer; qa review)
+
+Files: `tests/integration/test_ui_live.py`; `tests/smoke.sh`.
+
+Acceptance:
+- Real uvicorn subprocess on 127.0.0.1 with the mock engine, stopped in a `finally`; no process left running.
+- SM-10: 20 trials of Stop while running (at `ENGINE_SLOTS=1` the next request streams within 2 s) and 20 of Stop while queued (a new request is admitted, not `queue_full`, within 2 s).
+- SM-9: a UI-shaped streamed P1 session leaves exactly the rows a non-UI client leaves (FR-24) and P1 text appears nowhere in the store; a P0 completed turn is stored with its message list.
+- SM-8 local: `/chat` page, `GET /v1/models` with `x-lls-tier`, a streamed answer.
+- `tests/smoke.sh` also fetches `/chat` and checks the CSP header is present.
+- Adds under 30 s to the default suite; full suite green.
+
+### U5 - Docs and runbook (docs-writer; infra-engineer for RUNBOOK; security review of wording)
+
+Acceptance:
+- `onboarding.md` and `operator-guide.md` chat UI sections: address `https://<gateway-ip>/chat`, bookmark it and check the address before typing a key (R-S-8); key held in page memory only, dropped on Forget key and on leaving the page; two known gaps, browser extensions and a password manager that saves the key, plus shared-computer advice (R-S-13); nothing kept across reloads; tier notices (P0: messages and completed answers stored for the configured P0 days; P1: not stored by the service; third-party GPU provider); cold start, auto-retry limit and manual Retry; error messages; `UI_ENABLED`. The operator guide says the notice follows `RETENTION_TIER_FILE` after a restart (no static "30 days" note).
+- `api.md` documents `x-lls-tier` on `GET /v1/models` and the `/chat` routes.
+- `docs/ui-manual-checklist.md` written, marked as a human runbook step at first M1.5 deploy (FR-50); `deploy/RUNBOOK.md` has that step.
+- `traceability.md` rows FR-35 to FR-53, NFR-14 to NFR-20, SM-8 to SM-10, each mapped to a test or a checklist line.
+
+### U6 - Threat model and exit gate (security-engineer, qa-reviewer)
+
+Acceptance:
+- `threat-model.md` section 16 statuses re-checked against the code (T44 to T51); T51 closed by R-S-1 and R-S-2; R40 to R42 moved into section 5.
+- qa runs the full quality gate, leanness score and PRD coverage for M1.5: PASS -> Build to Harden for M1.5.
+
+Interpretations to record as assumed decisions: design.md 15.6 (AD-66 to AD-70 already confirmed by the human).

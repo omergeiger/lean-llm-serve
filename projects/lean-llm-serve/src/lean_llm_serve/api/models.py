@@ -5,7 +5,7 @@ from .. import deps
 
 
 async def list_models(request: Request) -> JSONResponse:
-    deps.identity(request)
+    ident = deps.identity(request)
     settings = request.app.state.settings
     model = {
         "id": settings.model_name,
@@ -14,4 +14,5 @@ async def list_models(request: Request) -> JSONResponse:
         "owned_by": "lean-llm-serve",
         "context_length": settings.model_context_tokens,  # FR-6
     }
-    return JSONResponse({"object": "list", "data": [model]})
+    # M1.5: the web chat page shows the tier of the key.
+    return JSONResponse({"object": "list", "data": [model]}, headers={"x-lls-tier": ident.tier})

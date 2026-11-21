@@ -38,6 +38,7 @@ from .limits import Limits
 from .scheduler import Scheduler, SchedulerConfig
 from .store import Store
 from .store.retention import sweep_loop
+from .ui.serve import ui_routes
 from .wakes import WakeLedger
 
 log = logging.getLogger("lean_llm_serve")
@@ -218,6 +219,7 @@ def create_app(
             Route("/v1/models", list_models, methods=["GET"]),
             Route("/admin/usage", admin_usage, methods=["GET"]),
             Route("/v1/chat/completions", chat_completions, methods=["POST"]),
+            *(ui_routes(settings.retention["P0"][0]) if settings.ui_enabled else []),
         ],
         lifespan=lifespan,
         exception_handlers={

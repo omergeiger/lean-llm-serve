@@ -23,4 +23,4 @@
 ## Decision
 Confirmed (GQ-6): OpenAI-compatible `/v1/chat/completions` and `/v1/models`, streaming in M1.
 
-- **Amendment note (M1.5, pending Gate 2, 2026-11-21):** `GET /v1/models` also returns the `x-lls-tier` response header for the calling key (PRD v5 FR-46, FR-52). Additive only: body, status codes and every other behavior unchanged. Design: design.md 15.2.
+- **Amendment note (M1.5, accepted at M1.5 Gate 2 GQ-M4 (a), 2026-11-21):** `GET /v1/models` also returns the `x-lls-tier` response header for the calling key (PRD v5 FR-46, FR-52). Additive only: body, status codes and every other behavior unchanged. Design: design.md 15.2.

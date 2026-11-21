@@ -2,7 +2,7 @@
 
 | Status | Kind | Areas covered | Date | Human decision ref |
 |---|---|---|---|---|
-| Proposed | full | front-end language/stack, markdown renderer, UI test tooling, FR-53 (Hebrew/RTL) | 2026-11-21 | pending |
+| Accepted | full | front-end language/stack, markdown renderer, UI test tooling, FR-53 (Hebrew/RTL) | 2026-11-21 | Answers, M1.5 Gate 2 (2026-11-21): GQ-M2 (a), GQ-M3 (a), condition R-S-1 to R-S-3 |
 
 ## Context
 - M1.5 definition and NFR-14: prefer no new runtime dependency; any build toolchain or framework needs a D3 reason. NFR-15 caps first load at 100 KB.
@@ -24,7 +24,7 @@ FR-36 to FR-50, FR-53, NFR-14, NFR-15, NFR-17, NFR-18, NFR-19, NFR-20, SM-9, SM-
 | C: Vendored Preact + `htm` (no build) plus the in-house markdown | about 40-60 KB, 1 vendored lib | $0 / $0 | low | med | 11 |
 | D: React or Svelte with a Vite build (npm, `node_modules`, lockfile) | build output 60-150 KB plus toolchain | $0 / $0 | high: toolchain, build step, audits | med | 7 |
 
-- **A:** about 8 small modules (design.md 15.3). The renderer never makes HTML strings: it parses to plain objects and builds nodes with `createElement`/`textContent`, so model output cannot become markup by construction. Links only `http:`/`https:`. Linear scanner, no backtracking regex.
+- **A:** about 8 small modules (design.md 15.3). The renderer never makes HTML strings: it parses to plain objects and builds nodes with `createElement`/`textContent`, so model output cannot become markup by construction (the primary barrier; Trusted Types is a backstop only where supported). Links only `http:`/`https:`, shown with their host. Linear scanner, no backtracking regex.
 - **B:** produces HTML strings, so it needs `innerHTML` plus a sanitizer, which is what FR-44 and Trusted Types are meant to avoid; full CommonMark features must be switched off. L1 1, L3 1, L6 1.
 - **C:** declarative rendering for about 6 controls is not worth a vendored library; L1 1. **D:** a framework and toolchain for one page; L1 0, L3 1, L5 1; fails the M1.5 lean rule without a reason to give.
 
@@ -44,8 +44,19 @@ Option A, with FR-53 included. It needs no dependency, no build and no toolchain
 ## Review Log
 | ID | Reviewer | Comment (short) | Decision | Reason |
 |---|---|---|---|---|
+| R-S-1 | security-engineer | P0 notice must say messages and answers are stored | Accepted (Gate 2 condition) | The stored P0 row holds the whole message list |
+| R-S-2 | security-engineer | Notice uses configured P0 days from the server, not fixed 30 | Accepted (Gate 2 condition) | Read from `data-p0-days` (ADR-0008); fallback wording if absent |
+| R-S-3 | security-engineer | Fresh `/readyz` before each auto-retry; only exact `waking`/`ready`; fail closed; about 5 retries | Accepted (Gate 2 condition) | Closes the stale-poll wake path (T49) at no cost |
+| R-S-5 | security-engineer | Links: `href` from parsed URL, visible host, userinfo as text, strip bidi controls | Accepted | A few lines; blunts prompt-injected phishing (T48) |
+| R-S-6 | security-engineer | Wider forbidden-API scan, `icon.svg` scan, Trusted Types named a backstop | Accepted | Test-only cost |
+| R-S-7 | security-engineer | Fetch options; no raw errors shown; key field attributes; Forget drops the reference only | Accepted, except `autocomplete="off"` | OQ-11 (a) allows password-manager fill; keep `current-password` |
+| R-S-8 | security-engineer | Show `location.origin` by the key field; onboarding: bookmark it | Accepted | One line plus a docs sentence (T47) |
+| R-S-9 | security-engineer | Throttle re-render to about 100 ms; cap nodes and depth; 1 MB and deep-list tests | Accepted | Bounds the quadratic re-parse cheaply |
+| R-S-12 | security-engineer | Strip bidi controls in inline code too | Accepted | Same helper as R-S-5 |
+| R-S-13 | security-engineer | Onboarding names extensions and password managers; clear key on `pagehide` | Accepted | Two docs lines and one listener |
 
 ## Disputed - for Human Decision
 (none)
 
 ## Decision
+- **Chosen:** option A with FR-53 included (GQ-M2 a, GQ-M3 a). The CSP (no inline script, no `eval`, Trusted Types) must not be weakened. Conditions R-S-1 to R-S-3 applied in design.md 15.4; accepted R-S items are built in U1 to U6 (build-plan.md section 11).

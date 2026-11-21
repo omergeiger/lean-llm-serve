@@ -63,6 +63,12 @@ def p_float(lo: float | None = None, hi: float | None = None) -> Parser:
     return parse
 
 
+def p_bool(s: str) -> bool:
+    if s not in ("0", "1"):
+        raise ValueError("must be 0 or 1")
+    return s == "1"
+
+
 def p_enum(*choices: str) -> Parser:
     def parse(s: str) -> str:
         if s not in choices:
@@ -105,6 +111,7 @@ _SPEC: list[tuple[str, str | None, Parser]] = [
     ("LISTEN_HOST", "127.0.0.1", p_str),
     ("LISTEN_PORT", "8000", p_int(1, 65535)),
     ("MAX_BODY_BYTES", "1048576", p_int(1024)),
+    ("UI_ENABLED", "1", p_bool),  # M1.5: serve the web chat page under /chat (ADR-0008)
     ("REQUEST_TIMEOUT_S", "120", p_int(1)),
     ("LOG_LEVEL", "info", p_enum("debug", "info", "warning", "error")),
     # Auth

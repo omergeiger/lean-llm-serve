@@ -1,31 +1,30 @@
 ## Last Updated
-2026-11-21T07:23:48Z
+2026-11-21T07:44:11Z
 
 ## Current Phase
-Design
+Build
 
 ## What We Did This Cycle
-- Gate 1 answered: PRD v5 approved. Product-manager marked it Approved v5 and closed OQ-11..17; added FR-53 (Hebrew/RTL, Should).
-- Architect wrote ADR-0008 (UI delivery) and ADR-0009 (front-end stack), both Proposed; short amendment notes on ADR-0005 and ADR-0006; design.md section 15; build-plan U1..U6.
-- Security-engineer reviewed once (round 1/2): R-S-1..R-S-13, no blockers; threat-model.md section 16 (T44..T51).
-- Token-shape scan clean, no redactions. No code changed.
+- Gate 2 (M1.5) answered: architect marked ADR-0008 and ADR-0009 Accepted, accepted the ADR-0005/0006 amendment notes, applied R-S-1..3, accepted R-S-4..13 (except nosniff on existing API and autocomplete=off), refreshed design.md 15 and build-plan 11 (U1..U6). Phase advanced Design -> Build.
+- Backend-engineer built U1 (/chat fixed file list, security headers, UI_ENABLED, x-lls-tier) and U2 (pure JS modules + 86 Node tests). pytest 563 passed, 1 deselected; ruff clean; node 86/86.
+- QA partial gate: no defects, leanness 12/12, ADVANCE to U3. Live-server smoke deferred to U4/U6.
+- Token-shape scan clean, no redactions.
 - Acknowledged directives: O6, D1, D3, D4, D6, D9, D10
 
 ## Key Decisions
-- M1.5 UI served by the gateway under /chat from a fixed in-memory file list; plain HTML/CSS/JS, no build step, no new runtime dependency (both Proposed).
-- Hebrew/RTL included via dir="auto".
-- Security fixes R-S-1..R-S-3 to be applied by owners before Gate 2 submission closes; R-S-4..13 are build-time hardening.
+- M1.5 design approved by human; ADR-0008/0009 Accepted. No new runtime dependency; Node is a dev-time test runner only.
+- Security review of markdown.mjs, retry.mjs and U1 headers is still owed (3-agent cap this cycle).
 
 ## Next Action
-Architect: accept or reject R-S-1..R-S-13 with one-line reasons (AP1), revise ADR-0008/0009 and design.md section 15; PM: clarify FR-46 wording (R-S-1). Then Gate 2 for M1.5 (human answers GQ-M1 to GQ-M4 below). Build starts only after that.
+Security-engineer reviews U1/U2 (headers, markdown.mjs, retry.mjs), then backend-engineer builds U3 (page: index.html, app.css, app.mjs, api.mjs, icon.svg) with qa-reviewer. PM applies the FR-46 wording clarification (architect's text) as a clarification, not a new version.
 
 ## Team State
-Design: M1.5 ADRs Proposed, awaiting Gate 2 human answers. M1 unchanged and release-ready.
-Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = awaiting human (M1.5 ADR-0008, ADR-0009 and amendment notes; M1 design approved)
-Review ledger: PRD v5 (Approved) | ADR-0008/0009 security review round 1/2 done, owner reply pending | disputes: none
-ADR status: ADR-0001..0007 = Accepted; ADR-0008 ui-delivery = Proposed; ADR-0009 ui-frontend-stack = Proposed
-Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 not started
-Last quality gate: PASS (cycle 34, M1); not run for M1.5
+Build: M1.5 U1, U2 done and partially gated; U3 next. M1 unchanged and release-ready.
+Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
+Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
+ADR status: ADR-0001..0009 = Accepted
+Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1 done, U2 done, U3-U6 not started
+Last quality gate: PASS (cycle 34, M1); partial PASS on M1.5 U1+U2 (cycle 37), exit gate not run
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -98,13 +97,10 @@ Last quality gate: PASS (cycle 34, M1); not run for M1.5
 - AD-68 (c36): a network error before the first text while the engine is waking is handled like `model_warming`; a stopped partial answer is sent as context in the next turn, a failed one is not. design.md 15.6.
 - AD-69 (c36): FR-53 Hebrew/RTL is included via dir="auto" (low effort, low risk). ADR-0009.
 - AD-70 (c36): the admin retention notice takes the configured P0 content days from the server at startup (R-S-2), not a fixed "30 days"; PRD FR-46 wording to say messages and answers are stored (R-S-1), as a clarification, not a new version.
+- AD-71 (c37): U2 interpretations: item state `cut` = left out by "continue with recent turns only"; bare https URLs in markdown are linkified via parsed URL (no userinfo); emphasis uses `*`/`**` only; `[text](url)` limited to 2048 chars without spaces or `)`. ui/static/markdown.mjs, conversation.mjs.
+- AD-72 (c37): Node UI tests run with the quoted glob `node --test "tests/ui/*.test.mjs"` (directory form fails on Node v25.8.1); pytest wrapper fails, not skips, if node is missing. tests/unit/test_ui_js.py.
+
 
 
 ## Open Questions
-- GQ-M1 ADR-0008 UI delivery: (a) gateway serves a fixed in-memory file list under /chat (recommended); (b) Starlette StaticFiles plus header middleware; (c) reverse-proxy container (adds a process, against NFR-9).
-- GQ-M2 ADR-0009 front-end stack: (a) plain modules, in-house markdown, no build step (recommended); (b) plus copied-in marked and DOMPurify; (c) Preact; (d) React or Svelte with a build toolchain.
-- GQ-M3 Hebrew/RTL (FR-53): (a) include via dir="auto" (recommended); (b) skip.
-- GQ-M4 Accept the one-line amendment notes on ADR-0005 (UI adds no runtime dependency) and ADR-0006 (x-lls-tier header on GET /v1/models)? (a) yes (recommended); (b) no.
-- Design approval: approve the M1.5 design after the architect's revision? Answer with the four answers above.
-
-## Loop Signal: block - awaiting design decisions
+(none)
