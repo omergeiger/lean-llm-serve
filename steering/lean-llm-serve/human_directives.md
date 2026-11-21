@@ -15,6 +15,8 @@ D10. No system-wide changes on this Mac without my approval. Not allowed unless 
 
 <!-- One-off instructions, numbered O1, O2, ...; supersede consensus Next Action. Remove when satisfied. -->
 
+O4. Recover cycle 12. Cycle 12 hit my usage limit mid-cycle, after the backend-engineer, security-engineer and qa-reviewer had run, so its consensus update was lost. Its partial build step 5 work (wake limits, the `wakes` table, `wakes.py`, lifecycle and scheduler changes, `test_wake_limits.py` and related tests) is in the tree from commit 0c0de23 (labeled "pre-cycle 13: capture human edits", but it is agent work, not mine). In the next cycle: verify that work against build-plan.md step 5 and the review notes, run the full test suite, finish step 5, record it in consensus.md (including any assumed decisions made in cycle 12 that you can find in the code or by-product docs), and then continue the plan. Remove nothing that passes review. I will delete O4 later.
+
 O3. Unattended run (from 2026-11-21 until I remove this). I am away and cannot answer questions; the loop runs continuous cycles until my usage allowance runs out. Keep the team moving:
   - Within the approved PRD v4 and the accepted ADRs, decide yourselves: choose the option most consistent with the ADRs, design.md and the PRD, record it in consensus.md under `## Assumed Decisions - pending human review` (decision, reason, cycle, where it is implemented), and keep going. I review that list when I return.
   - Use `## Loop Signal: block` only as a last resort: for a true gate matter (a PRD scope change, or superseding an accepted ADR) or a D10 action not pre-approved below, and only when no other planned work can proceed. Otherwise add the Open Question and continue with unaffected work.
@@ -130,3 +132,9 @@ Allowed without asking, all project-local inside `projects/lean-llm-serve/`:
 - Pulling public Docker images pinned by digest (for example the Python base image, the llama.cpp server image, certbot), and building and running the project's own images and containers while Docker is running. Stop every container and process the project started before the cycle ends.
 - Downloading a tiny open-weight model under 2 GB (D7) to `~/.cache/lean-llm-serve/models/` or the engine's default cache for a local integration test, configured through an env var in `.env.example`.
 Still not allowed without me: brew, global installs, system services or daemons, shell profile or global config changes, any cloud account action (D1), and model downloads over 2 GB.
+
+### Assumed-decision review (2026-11-21, partial)
+
+- **AD-9 (FR-7 token caps):** confirmed for now: output P0 2048 / P1 1024, input 6144 (fits the 8,192-token slot), all configurable. Revisit after deployment by measuring real DebatingAgents transcript sizes; tune by configuration (fewer, larger slots) or app-side trimming.
+- **AD-21 (pause after a failed wake):** confirmed: the pause (up to 300 s) applies to P0 too; operator `lls engine wake` stays exempt. P0 is not exempt.
+- AD-1 to AD-8, AD-10 to AD-20 and AD-22 to AD-24 are not yet reviewed; keep them as assumed.

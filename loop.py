@@ -316,6 +316,14 @@ def is_rate_limited(raw: str, exit_code: int, output_obj: dict) -> bool:
     is_error = bool(output_obj.get("is_error"))
     if exit_code == 0 and not is_error:
         return False
+    # Structured fields are authoritative; the human-readable text varies
+    # (for example "You've hit your 5-hour limit · resets 4:30am").
+    if (
+        output_obj.get("api_error_status") == 429
+        or output_obj.get("api_error_type") == "rate_limit_error"
+        or "usage_limit" in str(output_obj.get("api_error", ""))
+    ):
+        return True
     error_text = _non_json_text(raw)
     if is_error:
         error_text += "\n" + str(output_obj.get("result", ""))
