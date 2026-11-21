@@ -1,0 +1,3 @@
+# QA-reviewer: local Docker rehearsal (O7 step 1)
+
+deploy/compose.yaml unmodified, mock engine, loopback 8443, self-signed TLS, slow-mock override at tests/rehearsal/compose.slow-mock.override.yaml. PASS on: build/start, healthz/readyz, key create, /chat and static assets 200, UI security headers (CSP with Trusted Types, nosniff, DENY, etc.), 401 without key, streamed chat (14 chunks + [DONE]), Stop (usage counted 9 tokens, slot freed), container hardening, tests/smoke.sh "smoke OK". All containers, network and volume removed. Note: no HSTS on /healthz (left as is). Production targets not rehearsed (need real secrets, D1). Record: docs/deploy-rehearsal.md.

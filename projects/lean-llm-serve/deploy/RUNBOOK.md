@@ -71,7 +71,7 @@ Read RunPod's privacy policy, its data and logging documentation and its Trust C
 
 ## 5. Build and publish the engine image
 
-The pod needs a start script (model hash check, flags), so the engine is a thin wrapper over the pinned upstream llama.cpp CUDA image. From the repo root on your Mac:
+The pod needs a start script (model hash check, flags), so the engine is a thin wrapper over the pinned upstream llama.cpp CUDA image. From the project directory on your Mac (`projects/lean-llm-serve/` inside your clone; all paths below are relative to it):
 
 ```
 docker login ghcr.io                       # a token with write:packages; kept in your Docker keychain, not in the repo
@@ -80,12 +80,12 @@ docker buildx build --platform linux/amd64 \
 docker buildx imagetools inspect ghcr.io/<you>/lls-engine:<yyyymmdd>     # copy the Digest line
 ```
 
-In GitHub, set the package visibility to **public** (RunPod pulls it without credentials; it contains no secrets or weights). The value for `ENGINE_IMAGE` is `ghcr.io/<you>/lls-engine@sha256:<digest>`: always by digest, never by tag.
+`<you>` must be lowercase. In GitHub, set the package visibility to **public** (RunPod pulls it without credentials; it contains no secrets or weights). The value for `ENGINE_IMAGE` is `ghcr.io/<you>/lls-engine@sha256:<digest>`: always by digest, never by tag.
 
 ## 6. Model hash and weights
 
-1. Choose the GGUF: Qwen3-30B-A3B-Instruct-2507, Q4_K_M, about 18.6 GB, Apache 2.0, from a Hugging Face repo you trust. Note the repo (`owner/name`) and the exact file name.
-2. On that file's Hugging Face page, copy the SHA256 shown for the file. Compare it against a second source if the publisher gives one (for example the model card). This is the `MODEL_SHA256` value.
+1. Choose the GGUF: Qwen3-30B-A3B-Instruct-2507, Q4_K_M, about 18.6 GB, Apache 2.0, from a Hugging Face repo you trust. Note the repo (`owner/name`) and the exact file name. The start script downloads `https://huggingface.co/<repo>/resolve/main/<file>` with no token, so the repo must be public (not gated), the file must be a single GGUF at the repo root (not in a subfolder, not split into shards), and the name may use only letters, digits, `.`, `_` and `-`.
+2. On that file's Hugging Face page, copy the SHA256 shown for the file. Compare it against a second source if the publisher gives one (for example the model card). This is the `MODEL_SHA256` value (64 lowercase hex characters; the gateway and the pod both refuse anything else).
 3. The first wake downloads the file once into the volume (about 18.6 GB; D7 approval for this download was given at Gate 2, GQ-1). The pod checks the hash before starting the server and refuses to start on mismatch. A `.verified` marker on the volume skips the re-hash on later wakes. If you change the file or the hash, the pod verifies again.
 4. Weights are never in this repo and never on your Mac.
 
@@ -97,12 +97,14 @@ Secrets are files outside the git clone, owned by the container user (uid 10001)
 sudo install -d -m 0700 -o 10001 -g 10001 /etc/lls/secrets
 sudo sh -c 'umask 077; cat > /etc/lls/secrets/runpod_api_key'        # paste the key, Enter, Ctrl-D
 sudo sh -c 'umask 077; cat > /etc/lls/secrets/smtp_password'         # paste the app password, Enter, Ctrl-D
-sudo chown 10001:10001 /etc/lls/secrets/*; sudo chmod 0400 /etc/lls/secrets/*
+sudo sh -c 'chown 10001:10001 /etc/lls/secrets/*; chmod 0400 /etc/lls/secrets/*'     # inside sh: your own shell cannot list the 0700 directory, so it cannot expand the *
 ```
 
 (Pasting leaves no value in shell history. If the key file ends with a newline, that is fine.)
 
 Then the environment file:
+
+The VM needs read access to the repo. If it is private, create a read-only deploy key on the VM (`ssh-keygen -t ed25519 -f ~/.ssh/lls_deploy -N ''`, add `~/.ssh/lls_deploy.pub` in GitHub under the repo's Settings, Deploy keys, write access off, and clone with `GIT_SSH_COMMAND='ssh -i ~/.ssh/lls_deploy -o IdentitiesOnly=yes'`), or use a public repo. The clone holds no secrets.
 
 ```
 git clone <your repo url> ~/lean-llm-serve && cd ~/lean-llm-serve/projects/lean-llm-serve/deploy/targets/oci-a1-gateway
@@ -118,7 +120,7 @@ Fill in: `LLS_PUBLISH_ADDR` (VM private IP), `TLS_HOSTNAME` (VM public IPv4), `D
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_SECURITY` (`starttls`), `SMTP_USER` | the mailbox's submission server |
 | `smtp_password` file | the app password, from `/etc/lls/secrets` (never an env value) |
 
-`.env` is git-ignored. `LISTEN_HOST` is fixed to `0.0.0.0` inside the container in `compose.yaml` on purpose, and the only reachable path is the publish line, which binds one specific address (`LLS_PUBLISH_ADDR`:443). Never edit the publish to `0.0.0.0` or drop the address. `LLS_TEST_MODE` must never be set here (it unlocks the mock engine; threat-model R29).
+`.env` is git-ignored. Variables that are not in the example (`WAKE_TIMEOUT_S`, `UI_ENABLED`, `P1_MAX_SLOTS` and the rest of `.env.example` at the project root) go in as extra `NAME=value` lines; unset ones keep their defaults. Startup logs two warnings, `unknown variable LLS_PUBLISH_ADDR ignored` and the same for `LLS_SECRETS_DIR`: these two are compose-only and the warning is harmless. `LISTEN_HOST` is fixed to `0.0.0.0` inside the container in `compose.yaml` on purpose, and the only reachable path is the publish line, which binds one specific address (`LLS_PUBLISH_ADDR`:443). Never edit the publish to `0.0.0.0` or drop the address. `LLS_TEST_MODE` must never be set here (it unlocks the mock engine; threat-model R29).
 
 ## 8. First deploy
 
@@ -152,7 +154,7 @@ All commands on the VM, in `deploy/targets/oci-a1-gateway`.
    docker compose exec gateway lls keys create admin-main --tier P0
    docker compose exec gateway lls keys create friend-1 --tier P1
    ```
-   Use one admin key per reference app so one leak is one revoke. Store the keys in your password manager. Export key hashes off-box after changes: `docker compose exec gateway lls keys export > keys-export.txt`, then move the file off the VM.
+   Use one admin key per reference app so one leak is one revoke. Store the keys in your password manager. Export key hashes off-box after changes: `docker compose exec -T gateway lls keys export > keys-export.txt` (`-T` keeps terminal line endings out of the file), then move the file off the VM.
 6. **Alert path:** `docker compose exec gateway lls alerts status` then `docker compose exec gateway lls alerts test`. Confirm the email arrives. A wrong SMTP setting is otherwise found only when the first stage fires.
 7. **From your Mac:** `curl https://<public-ip>/healthz` (a certificate for an IP is trusted by normal clients, no flags needed) and `curl -H "Authorization: Bearer <admin key>" https://<public-ip>/v1/models`.
 
@@ -160,7 +162,7 @@ All commands on the VM, in `deploy/targets/oci-a1-gateway`.
 
 Do these once, with the admin key, watching the RunPod console. The adapter was verified against the provider docs, not a live account (threat-model R18).
 
-1. Wake by hand: `docker compose exec gateway lls engine wake`, then poll `docker compose exec gateway lls engine status`. The first wake downloads and hashes the model; expect 10 to 25 minutes. The default `WAKE_TIMEOUT_S` is 480 s and ends the first wake with a timeout and a pod termination; that is expected if the download is slower. Raise `WAKE_TIMEOUT_S` in `.env` for the first wake only (`docker compose up -d gateway` to apply), and lower it again afterwards. The model is on the volume, so later wakes only load it (1.5 to 4 minutes).
+1. Wake by hand: `docker compose exec gateway lls engine wake`, then poll `docker compose exec gateway lls engine status`. The first wake downloads and hashes the model; expect 10 to 25 minutes. The default `WAKE_TIMEOUT_S` is 480 s and ends the first wake with a timeout and a pod termination if the download is slower. So before the first wake, add `WAKE_TIMEOUT_S=1800` to `.env` and run `docker compose up -d gateway` to apply it (do this while the engine is asleep: recreating the container reaps a warm pod); remove the line and apply again afterwards. The model is on the volume, so later wakes only load it (1.5 to 4 minutes).
 2. **AD-29, data center pinning.** In the RunPod console, open the running pod and confirm it is **Secure Cloud**, in the **same data center as the network volume**, with the volume mounted at `/workspace`, on an A5000 (or a listed fallback). If it landed elsewhere or without the volume, terminate it (`lls engine sleep`), record it, and stop: the gateway does not pass a data center id and relies on the volume to pin it.
 3. **Pod id.** The pod id must be lowercase letters and digits only. A `pod_` style id is refused by the gateway (fail closed): the wake fails with a clear error; record it.
 4. **Rate.** `lls engine status` (or `lls usage`) must show a numeric hourly rate at or under `ENGINE_MAX_USD_H` (0.59). A missing or non-numeric rate aborts the wake and terminates the pod (fail closed).
@@ -168,13 +170,13 @@ Do these once, with the admin key, watching the RunPod console. The adapter was 
 6. **Streaming usage.** Send a streamed request through the gateway; the final chunk should carry token usage. If not, the gateway counts tokens itself (tested); note it.
 7. **Fit and speed.** Check VRAM in the console (the plan expects about 21.5 to 22 of 24 GB with 4 slots). If the pod fails with an out-of-memory error, set `ENGINE_SLOTS=3` and `P1_MAX_SLOTS=2` (it must stay below `ENGINE_SLOTS`) and change `--parallel 3 --ctx-size 24576` in `deploy/targets/runpod-engine/entrypoint.sh`, rebuild and republish the engine image (step 5), update `ENGINE_IMAGE`. Measure tokens per second and cold-start time from a few requests and write them down. Check whether RunPod offers a pod-side lifetime limit; if so, set it to 8 hours (`HOST_MAX_UPTIME_H`).
 8. **Speed measurements (NFR-3, NFR-4; PRD A-10 says these are estimates until measured here).** Write the numbers in your notes; if one misses its target, raise a PRD change request, do not tune around it.
-   - **llama-bench (raw tokens per second).** In the RunPod console open the pod's web terminal and run, with the model path from the start script (`/workspace/...`, the file named in `MODEL_FILE`):
+   - **llama-bench (raw tokens per second).** In the RunPod console open the pod's web terminal and run, with the model path from the start script (`/workspace/models/`, the file named in `MODEL_FILE`):
      ```
-     /app/llama-bench -m /workspace/<MODEL_FILE> -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -p 1600 -n 256 -r 3
+     /app/llama-bench -m /workspace/models/<MODEL_FILE> -ngl 99 -fa 1 -ctk q8_0 -ctv q8_0 -p 1600 -n 256 -r 3
      ```
      Record `pp1600` (prompt) and `tg256` (generation) tokens per second. NFR-3 needs at least 30 generated tokens per second for one request. The running server already holds most of the 24 GB, so the bench may fail with out of memory; if it does, or if `/app/llama-bench` is not in the image, do not install anything: use the end-to-end number below instead and note that llama-bench was skipped.
    - **End-to-end generation speed (always do this one).** With the pod warm and no other traffic, send one request with `"max_tokens": 256` through the gateway and divide `usage.completion_tokens` by the wall-clock seconds (`curl -w '%{time_total}'`). Do three runs and keep the median. Repeat with `"stream": true` and note the time to the first chunk (`%{time_starttransfer}`); the NFR-4 target is 2 s or less at p95 for P0, and 10 s or less for a 256-token JSON answer.
-   - **Cold-start timing (create to ready).** Starting from asleep (`lls engine status` shows asleep), run `date +%s; docker compose exec gateway lls engine wake` and, in a second terminal, poll `until curl -fsS https://<public-ip>/readyz | grep -Eq '"engine": ?"ready"'; do sleep 5; done; date +%s`. The difference is the cold start. Time the first wake (model download) and the first wake after that (model already on the volume) separately; only the second is the everyday number. Compare it with the 1.5 to 4 minute estimate in step 1 and with `WAKE_TIMEOUT_S`.
+   - **Cold-start timing (create to ready).** Starting from asleep (`lls engine status` shows asleep), run `date +%s; docker compose exec gateway lls engine wake` and, in a second terminal, poll `until curl -fsS https://<public-ip>/readyz | grep -Eq '"engine": ?"ready"'; do sleep 5; done; date +%s`. The difference is the cold start. Time the first wake (model download) and the first wake after that (model already on the volume) separately; only the second is the everyday number. Compare it with the 1.5 to 4 minute estimate in first-wake check 1 and with `WAKE_TIMEOUT_S`.
 9. `docker compose exec gateway lls engine sleep`. In the RunPod console confirm no pod remains. The meter and the console balance should agree to within cents (`lls usage`).
 10. Week one: check the Oracle instance metrics against the idle-reclaim thresholds.
 
@@ -198,7 +200,7 @@ After the first-wake checks above, once the engine is warm: run the browser chec
   ```
   The date should be at most a few days ahead and keep moving. If it is within 24 hours of expiry, run `./renew.sh` by hand and read `journalctl -t lls-renew`. An expired certificate fails closed: clients refuse to connect.
 - **Budget emails:** at 70 percent (warning), 85 percent (invited P1 refused) and 100 percent (all generation refused, pod terminated, gateway stays up). `lls alerts status` shows delivery state.
-- **After a rebuild or restart:** the gateway reaps its own warm pod at boot by design. Set the meter from the RunPod balance if the data volume was lost (threat-model T30).
+- **After a rebuild or restart:** the gateway reaps its own warm pod at boot by design. If the data volume was lost (rebuilt VM, `down -v`), the meter restarts at the fixed cost with no spend and `cap_state` is clear. Set it from the RunPod balance: `docker compose exec gateway lls budget set <usd>` with `<usd>` = the current RunPod balance plus `COST_FIXED_MONTHLY_USD` (1.75), so the cap falls where the real credit runs out (threat-model T30). Keys are lost too: there is no import command, so create new keys and hand them out again (the `keys export` file holds names, tiers and hashes for reference only).
 
 ## 10. Updates
 
@@ -212,7 +214,7 @@ docker compose logs --tail 30 gateway
 curl https://<public-ip>/healthz
 ```
 
-Dependency changes: regenerate `requirements-hashed.txt` with `deploy/hashes.sh` (needs Docker; run on your Mac), and review the diff. A changed hash for an unchanged pin is a red flag. Rebuild on a schedule (monthly): the base image gets no automatic security updates and no image scanning runs (R30).
+Dependency changes: regenerate `requirements-hashed.txt` with `deploy/hashes.sh` (needs Docker; run on your Mac, from `projects/lean-llm-serve/`), and review the diff. A changed hash for an unchanged pin is a red flag. Rebuild on a schedule (monthly): the base image gets no automatic security updates and no image scanning runs (R30).
 
 ### Bump an image digest
 
@@ -262,9 +264,9 @@ Tick each item at first deploy and re-check it every month (routine below). Sour
 
 **In-service meter (layer 2, set in the gateway `.env` from step 7, never in git)**
 
-- [ ] `BUDGET_MONTHLY_USD=20`, with stages `BUDGET_WARN_PCT=70`, `BUDGET_P1_CUTOFF_PCT=85`, `BUDGET_CAP_PCT=100`. At 70% warn, at 85% invited (P1) users are refused, at 100% all generation is refused and the pod is terminated while the gateway stays up.
-- [ ] `ALERT_EMAIL_TO` is set (empty means alerts are off), with `ALERT_EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `SMTP_PASSWORD_FILE` (0400 file; no password in `.env`).
-- [ ] `lls alerts test` delivered an email (step 8, check 6), and `lls alerts status` shows no `misconfigured`.
+- [ ] `BUDGET_MONTHLY_USD=20`, with stages (the stage values are the defaults and are not in the example file; add them only to change them) `BUDGET_WARN_PCT=70`, `BUDGET_P1_CUTOFF_PCT=85`, `BUDGET_CAP_PCT=100`. At 70% warn, at 85% invited (P1) users are refused, at 100% all generation is refused and the pod is terminated while the gateway stays up.
+- [ ] `ALERT_EMAIL_TO` is set (empty means alerts are off), with `ALERT_EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` and `SMTP_USER`. `SMTP_PASSWORD_FILE` is fixed in `compose.yaml` to `/run/secrets/smtp_password` (the 0400 file from step 7; no password in `.env`).
+- [ ] `lls alerts test` delivered an email (step 8, item 6 of the first-deploy list, not first-wake check 6), and `lls alerts status` shows no `misconfigured`.
 - [ ] `HOST_MAX_UPTIME_H=8` (the pod is terminated after 8 hours awake) and `IDLE_MINUTES=15` (terminated after 15 idle minutes). Raising either raises worst-case daily spend; change them only with a reason and re-read the cost notes.
 - [ ] **Raising the cap mid-month:** top up RunPod first, then `docker compose exec gateway lls budget set <usd>`. Order matters: a meter above the real balance only makes RunPod the one that stops you. There is no wake override at the cap; raising the cap is the only path. After a raise, no stage email is sent for any stage up to the highest one already reached this month (R38, see `docs/threat-model.md`); enforcement is unaffected, so check `lls budget show` and `/readyz` `budget_warn` yourself for the rest of the month.
 

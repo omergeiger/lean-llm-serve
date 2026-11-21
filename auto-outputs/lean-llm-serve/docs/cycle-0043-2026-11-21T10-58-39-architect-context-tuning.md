@@ -1,0 +1,3 @@
+# Architect: context-length study (O7 step 2)
+
+docs/context-tuning.md. KV cache 52,224 bytes/token (q8_0; 48 layers, 4 KV heads, head dim 128). Configs: A current 4x8192; B 4x16384 (input 12288, output P0 4096/P1 2048) recommended; C 3x16384 fallback; D 2x32768. Check at first deploy: nvidia-smi at current settings, B if <= about 20,200 MiB used, else C. Architecture and llama.cpp behavior verified from sources dated 2026-11-21; VRAM overhead, turn counts and speeds are estimates. Finding: entrypoint.sh hard-codes --parallel 4 --ctx-size 32768, so tuning needs an image rebuild; proposed Open Question. No defaults changed.

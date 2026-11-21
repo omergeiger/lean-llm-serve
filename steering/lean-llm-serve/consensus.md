@@ -1,29 +1,30 @@
 ## Last Updated
-2026-11-21T08:23:37Z
+2026-11-21T10:58:39Z
 
 ## Current Phase
 Release-ready
 
 ## What We Did This Cycle
-- Product-manager: checked M1.5 against PRD v5 (Approved v5, unchanged). PASS. FR-35..46, 48, 50..53 and NFR-14, 15, 20 met with tests; FR-47, FR-49, NFR-16..19 and deployed SM-8 are human first-deploy checklist items (non-blocking). pytest 831 passed, 1 deselected (load marker, 3 passed in cycle 41).
-- PM fixed docs: threat-model.md header to PRD v5, design.md and build-plan.md status, README and operator-guide roadmap lines, onboarding admin-notice line, ui-manual-checklist section 4. README, RUNBOOK and onboarding final review passed.
-- Token-shape scan clean, no redactions.
-- Acknowledged directives: O6, D1, D3, D6, D9, D10
+- O7 step 1 (deploy rehearsal) done. Infra-engineer walked deploy/RUNBOOK.md against code, deploy files, .env.example and operator guide; docs-only fixes in RUNBOOK.md, operator-guide.md and .env.example comments. No file under deploy/ other than RUNBOOK.md touched; 5 deploy-file/source problems raised as OQ-A to OQ-E.
+- QA-reviewer ran the local Docker rehearsal (deploy/compose.yaml unchanged, mock engine, loopback, self-signed TLS): /chat, UI security headers, streamed chat, Stop, smoke script (`smoke OK on http://127.0.0.1:61183`) all passed; all containers removed (docker ps empty). Recorded in docs/deploy-rehearsal.md with steps only a real deploy can check.
+- O7 step 2 done. Architect wrote docs/context-tuning.md (KV 52,224 B/token q8_0; configs A-D; recommends B 4x16384 after a first-deploy VRAM check, fallback C). Sources dated 2026-11-21; VRAM overhead, turn counts and speeds are marked estimates. No defaults changed.
+- Token-shape scan clean, no redactions. No code changed this cycle, so no quality gate run.
+- O7 steps 3 (small fixes) and 4 (assumed-decision review brief) remain; "O7 complete" not yet recorded.
+- Acknowledged directives: O6, O7, D1, D3, D6, D7, D10
 
 ## Key Decisions
-- M1.5 is release-ready; remaining items are human first-deploy steps (RUNBOOK, ui-manual-checklist, provider policy record T26).
-- R43 admin-notice wording kept as is (AD-78).
+- Production deploy files stay untouched; findings go to Open Questions per O7.
+- Context tuning is analysis only; recommendation applies after first deploy.
 
 ## Next Action
-None for the team. Human: deploy per projects/lean-llm-serve/deploy/RUNBOOK.md and run docs/ui-manual-checklist.md. M2 needs its own Cycle Override.
+O7 step 3: reword the admin (P0) data notice in ui/static/errors.mjs and tests/ui/errors.test.mjs per AD-78/R43, update onboarding text, add FR-46 erratum, doc-fix stale AD-7 and AD-36 items; qa-reviewer gate after the code change. Then O7 step 4 (docs/assumed-decisions-review.md). Then O8.
 
 ## Team State
-Build: M1 and M1.5 complete.
 Phase gates: Gate 1 (PRD) = approved v5 | Gate 2 (Design) = approved (M1 and M1.5)
 Review ledger: PRD v5 (Approved) | review round n/a | disputes: none
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 steps 1-13 done, Harden H1-H9 done; M1.5 U1-U6 done
-Last quality gate: PASS (cycle 41, M1.5 exit gate); PM release check PASS (cycle 42)
+Build status: M1 and M1.5 complete; O7 steps 1-2 done, 3-4 pending
+Last quality gate: PASS (cycle 41, M1.5 exit gate); no code change in cycle 43
 
 ## Assumed Decisions - pending human review
 - AD-1 (c9): src layout, package lean_llm_serve, setuptools build backend only.
@@ -108,8 +109,14 @@ Last quality gate: PASS (cycle 41, M1.5 exit gate); PM release check PASS (cycle
 - AD-77 (c41): D-U6-1 (P0 turn stored after a dropped connection, auto-retry stores a second row) left as is; notice wording unchanged, optional human rewording. threat-model.md R43.
 
 - AD-78 (c42): R43 admin-notice wording ("stopped or failed answers are not stored") kept; optional later rewording to "answers the service finished are stored". threat-model.md R43.
+- AD-79 (c43): the slow-mock override for the Stop rehearsal lives at tests/rehearsal/compose.slow-mock.override.yaml, outside deploy/; no deploy file changed. docs/deploy-rehearsal.md.
 
 ## Open Questions
-(none)
-
-## Loop Signal: done
+Deploy rehearsal findings (no deploy file changed; answer in one line, or leave and the recommendation stands for the deploy):
+- OQ-A (low): production compose `env_file: .env` passes LLS_PUBLISH_ADDR/LLS_SECRETS_DIR, causing a harmless "unknown variable ignored" warning. Options: (a) leave, documented; (b) explicit `environment:` list in targets/oci-a1-gateway/compose.yaml; (c) add both to KNOWN_LLS_VARS in config.py. Recommend (c) at next config change, (a) until then.
+- OQ-B (low): targets/oci-a1-gateway/.env.example omits WAKE_TIMEOUT_S, UI_ENABLED, P1_MAX_SLOTS. Options: (a) add as empty lines; (b) leave, runbook sentence covers it. Recommend (a).
+- OQ-C (low): renew.sh runs `docker compose run` without -T under cron. Options: (a) add -T; (b) leave and check first cron log; (c) wrap with script. Recommend (a).
+- OQ-D (cosmetic): runpod-engine Dockerfile header comment shows a build command that does not match the runbook. Options: (a) fix comment; (b) leave. Recommend (a).
+- OQ-E (medium): threat-model T30 says keys need not be reissued after state loss, but no `lls keys import` exists. Options: (a) accept reissue for M1 and amend T30 wording (docs only); (b) add `lls keys import` (backend change); (c) back up the data volume (rejected by T13). Recommend (a).
+- OQ-F (context tuning): entrypoint.sh hard-codes --parallel 4 --ctx-size 32768, so slot or context tuning needs an engine image rebuild, contradicting PRD A-13 "by configuration only". Options: (a) make slots and context come from env passed by the gateway (small deploy-file change); (b) leave and rebuild on tuning. Recommend (a) before any tuning.
+- OQ-G (context tuning): after first deploy switch to Config B (4 slots x 16384) if nvidia-smi shows <= about 20,200 MiB used, else Config C (3 x 16384)? Options: yes as stated; keep current; Config D (2 x 32768). Recommend yes.

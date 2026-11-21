@@ -8,7 +8,7 @@ An always-on gateway (this repository's image) serves the API, keys, queue, spen
 
 ## Run it locally (no GPU, no cloud)
 
-Python 3.12 in the project virtual environment (nothing is installed outside `.venv`), from `projects/lean-llm-serve/`:
+Python 3.12 in the project virtual environment (nothing is installed outside `.venv`), from `projects/lean-llm-serve/`. The commands use `uv`; without it, run `python3.12 -m venv .venv` and use `.venv/bin/pip install -r requirements-dev.txt` and `.venv/bin/pip install -e . --no-deps` instead:
 
 ```
 uv venv --python 3.12 .venv
@@ -26,7 +26,7 @@ Other checks:
 - `tests/smoke.sh` starts a real server on a free loopback port with the mock engine, sends a few requests, and stops it.
 - Tests: `.venv/bin/python -m pytest` (mock engine, no network). The default run skips tests marked `slow`.
 - Load tests: `.venv/bin/python -m pytest -m load` runs the priority-under-load, overhead and sustained-load tests against the mock engine in-process. The sustained test is marked `slow` and lasts 20 s by default; set `LLS_LOAD_SECONDS` to change it, for example `LLS_LOAD_SECONDS=600 .venv/bin/python -m pytest -m load tests/load/test_sustained_load.py`.
-- Local container with a self-signed certificate on `https://localhost:8443`: `cd deploy && docker compose up -d --build`, then `docker compose exec gateway lls keys create me --tier P0`; stop with `docker compose down -v`. `deploy/compose.yaml` is for the mock engine only; never use it for a real deploy.
+- Local container with a self-signed certificate on `https://localhost:8443`: `cd deploy && docker compose up -d --build`, then `docker compose exec gateway lls keys create me --tier P0` and call `https://localhost:8443` with `curl -k` (the certificate is self-signed); stop with `docker compose down -v`. `deploy/compose.yaml` is for the mock engine only; never use it for a real deploy.
 
 ## Configuration
 
@@ -165,7 +165,7 @@ All commands run against the same database as the service. On the gateway: `dock
 | List (never shows secrets) | `lls keys list` |
 | Change quota overrides | `lls keys set <name> [--req-per-min N] [--tokens-per-day N]` |
 | Revoke | `lls keys revoke <name>` |
-| Export names, tiers and hashes as JSON | `lls keys export` |
+| Export names, tiers and hashes as JSON | `lls keys export` (to save it from the gateway container: `docker compose exec -T gateway lls keys export > keys-export.txt`) |
 
 - `<name>` is 1 to 32 characters of `A-Z a-z 0-9 _ -`.
 - The secret (`lls_...`) is printed once on stdout; only a hash is stored and it cannot be shown again. Copy it into a password manager.
@@ -245,7 +245,7 @@ lls budget show [--json]       # estimate, budget, stage and cap state for this 
 lls budget set <usd>           # this month only, audited; next month starts from BUDGET_MONTHLY_USD
 ```
 
-To raise the cap: top up RunPod first, then `lls budget set <usd>`. A stage never repeats inside a month, so raising the budget lifts refusals but sends no second email for a stage already reached. Monthly routine: on the 1st top up RunPod to $20; if the service data volume was ever lost, set the meter from the RunPod balance (see the runbook).
+To raise the cap: top up RunPod first, then `lls budget set <usd>`. A stage never repeats inside a month, so raising the budget lifts refusals but sends no second email for a stage already reached. Monthly routine: on the 1st top up RunPod to $20; if the service data volume was ever lost, set the meter from the RunPod balance with `lls budget set` (the runbook, everyday operation, gives the figure; keys are lost too and must be reissued, as there is no import).
 
 ## Alerts
 

@@ -1,0 +1,7 @@
+# Rehearsal-only override (never a deploy file): slows the mock engine so a stream can be stopped mid-way.
+# Use: docker compose -f deploy/compose.yaml -f tests/rehearsal/compose.slow-mock.override.yaml up -d
+services:
+  gateway:
+    environment:
+      MOCK_TOKENS_PER_S: "5"
+      MOCK_FIRST_TOKEN_DELAY_S: "0.2"
