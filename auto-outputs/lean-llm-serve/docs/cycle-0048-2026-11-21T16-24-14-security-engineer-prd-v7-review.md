@@ -1,0 +1,5 @@
+# Cycle 48 - security-engineer - PRD v7 review (round 1 of 2)
+
+No file edits. Comments R-S-28..39.
+- Blocking: R-S-28 turning sessions on silently stores P1 content (require explicit content_days per tier, audit, confirmation); R-S-29 FR-54 delete-route contradiction and false P1 promise when the switch is off (prefers: switching off purges); R-S-30 "delete removes every copy" overstated (WAL, secure_delete, in-flight turn, titles, backups, provider); R-S-31 OQ-27(a) leaves undeletable sessionless P1 content (recommends b); R-S-32 session_id format, enumeration equality, key id non-reuse, operator lookup audit; R-S-33 remaining "not stored" wording and onboarding disclosure; R-S-34 notice and retention days must be available before the first stored message.
+- Non-blocking: R-S-35 role forgery / template tokens; R-S-36 abuse and DoS (check order, lock release, batching, response size, empty sessions, quota basis); R-S-37 shared prompt-cache side channel; R-S-38 OQ-26 recommends (c) whole session expires N days after creation; R-S-39 test and threat-model follow-ups.

@@ -1,28 +1,28 @@
 ## Last Updated
-2026-11-21T11:28:24Z
+2026-11-21T16:24:14Z
 
 ## Current Phase
 Define
 
 ## What We Did This Cycle
-- O8 continued. Product-manager answered every architect (R-A-21..30) and security (R-S-14..27) comment once (all 24 accepted), revised PRD v6 and marked it `Awaiting approval`. M1 and M1.5 requirements unchanged; every M2 feature off by default. Invited-user session_id is stored only as a keyed hash (FR-56), so "not stored by the service" holds.
-- Gate 1 raised for PRD v6 with OQ-18..25 below. No design, no code, no M1/M1.5 file changed.
-- Token-shape scan clean; no redactions.
-- Acknowledged directives: O6, O8, D1, D2, D3, D6, D9, D10
+- O9 started. Product-manager wrote PRD v7 (`Draft - in review`) and created docs/archive/m3-candidates.md (M3 material, OQ-20..23 and M3-only review rows moved out; prd.md section 11 keeps a short M3 paragraph). Apps own agent loops and tools; the service runs none. One M2, no split.
+- Review round 1 of 1 (changed sections only) done. Architect: 14 comments R-A-31..44, one blocking (R-A-31: tool-less final call breaks prefix reuse). Security-engineer: 12 comments R-S-28..39, seven blocking-class items (R-S-28..34: silent P1 storage at turn-on, switch-off contradictions, delete completeness wording, sessionless P1 content, session_id format and isolation, disclosure wording, notice before first stored message).
+- The 3-sub-agent cap for this cycle is used up, so the PM has not yet answered the comments. PRD v7 is NOT yet submitted to Gate 1; no block signal this cycle.
+- Token-shape scan clean; no redactions. No M1/M1.5 code, deploy file or runbook changed.
+- Acknowledged directives: O6, O9, D1, D3, D4, D9, D10
 
 ## Key Decisions
-- Review round 1 of 2 used; no disputes, no PRD change request, no ADR superseded (ADR-0001 and ADR-0007 need amendments only, at M2 Design).
-- M2 gateway extra memory capped near 512 MB (NFR-26); a resize would be a cloud action and returns as a change request.
-- The M2a/M2b split remains the human's decision (OQ-18).
+- Gate 1 is not raised yet: the blocking review comments must be answered in the PRD first (AP1: owner accepts or rejects each once with a one-line reason).
+- Reviewer positions differ from the PM on OQ-26 (security recommends c, PM a) and OQ-27 (security recommends b, PM a); to be shown to the human with both positions at Gate 1, not an AP4 dispute.
 
 ## Next Action
-Human answers Gate 1: "PRD v6 approved" (or feedback) plus OQ-18..25 in `## Answers`. On approval the PM marks v6 `Approved v6` and Design for M2 starts with the architect. Until then the loop is blocked.
+Cycle 49: product-manager answers every R-A-31..44 and R-S-28..39 comment once (accept or reject with one line), revises v7, marks it `Awaiting approval`, and raises Gate 1 with short product Open Questions (including OQ-26 and OQ-27 with both positions); end with `## Loop Signal: block - awaiting PRD approval`. No further reviewer round (AP2). The full comment texts are in auto-outputs/lean-llm-serve/docs/cycle-0048-*-architect-prd-v7-review.md and *-security-engineer-prd-v7-review.md (summaries); the PM needs the details from those reports, so the orchestrator passes them in the Task prompt.
 
 ## Team State
-Phase gates: Gate 1 (PRD) = awaiting human (v6; v5 approved) | Gate 2 (Design) = approved (M1 and M1.5); M2 design pending
-Review ledger: PRD v6 (Awaiting approval) | review round 1/2 used before first submission | disputes: none (R-A-21..30 and R-S-14..27 closed, cycle 47)
+Phase gates: Gate 1 (PRD) = pending (v7 in review; v5 approved, v6 not approved) | Gate 2 (Design) = approved (M1 and M1.5); M2 design pending
+Review ledger: PRD v7 (Draft - in review) | review round 1/1 used (reviewers: architect, security-engineer) | disputes: none (R-A-31..44 and R-S-28..39 awaiting PM answers, raised cycle 48)
 ADR status: ADR-0001..0009 = Accepted
-Build status: M1 and M1.5 complete; O7 complete; M2 not started
+Build status: M1 and M1.5 complete; O7 and O8 complete; M2 not started
 Last quality gate: PASS (cycle 44, notice string change); no code changed since
 
 ## Assumed Decisions - pending human review
@@ -112,15 +112,5 @@ Last quality gate: PASS (cycle 44, notice string change); no code changed since
 - AD-79 (c43): the slow-mock override for the Stop rehearsal lives at tests/rehearsal/compose.slow-mock.override.yaml, outside deploy/; no deploy file changed. docs/deploy-rehearsal.md.
 
 ## Open Questions
-Gate 1: Approve PRD v6? Options: (a) approve v6 as written; (b) approve with changes (say which); (c) not approved, feedback. Recommend (a) after the answers below. Answer in one line, e.g. "PRD v6 approved; OQ-18 a, OQ-19 a, ...".
-- OQ-18 Split M2? (a) M2a then M2b (M2a: switches, session_id storage and per-session cost, admin sessions with drop-oldest trimming, client-run tool calling, agent runs with built-in tools, admin UI history; M2b: summarizing, memory notes, web search, fetch page, MCP, multi-agent, UI tool display); (b) one M2; (c) M2a client-side only, M2b everything server-run. Recommend (a).
-- OQ-19 P1 features in M2? (a) client-run tool calling only, rest admin only; (b) none; (c) also agent runs with built-in tools and web search, nothing stored. Recommend (a).
-- OQ-20 [external credential] Web search provider? (a) one hosted search API on its free tier in M2b, you create account and key, paid plan only with your approval; (b) self-hosted search service on the gateway (new long-running service, terms risk); (c) no server-run search, apps run it as a client tool. Recommend (a), or (c) if you want no new account.
-- OQ-21 [external] Which MCP servers? (a) local only, pinned at image build, isolated, no credentials or network; (b) also approved remote servers with own credential; (c) also per-request user-supplied servers. Recommend (a).
-- OQ-22 Long-term memory? (a) session history plus admin-visible editable plain-text notes, run-proposed notes need approval; (b) session history only; (c) also semantic memory with embeddings and vector search. Recommend (a).
-- OQ-23 Agent run defaults? (a) 8 model calls, 16 tool calls, 64,000 tokens, 300 s per run (engine wake not counted), 120 s p95 per round; (b) tighter, 60 s per round; (c) looser, about 20 calls, 128,000 tokens, 600 s. Recommend (a).
-- OQ-24 [external: needs your redeploy, no cost change for a/b] Engine context for M2 sessions? (a) after first-deploy measurement switch to 4 slots x 16,384 (small deploy-file change and image rebuild in M2a, then you redeploy); (b) keep 6,144 input limit and rely on trimming; (c) 3 larger slots or a larger GPU within $50, higher cost. Recommend (a).
-- OQ-25 Admin UI history? (a) saved automatically, delete one and confirmed delete all; (b) saved only when "save this chat" is on. Recommend (a).
+Raised at Gate 1 in cycle 49 (after the PM answers the review): PRD v7 approval, OQ-26 (when stored session content expires: PM a per turn, security c whole session after creation), OQ-27 (is P1 content from requests with no session kept: PM a yes, security b no). None are asked yet.
 - Deploy rehearsal findings OQ-A..OQ-G from cycle 43/45 still stand (recommendations apply at deploy): OQ-A (a until next config change, then c), OQ-B (a), OQ-C (a), OQ-D (a), OQ-E (a), OQ-F (a before tuning), OQ-G (yes). Details in docs/deploy-rehearsal.md and docs/context-tuning.md.
-
-## Loop Signal: block - awaiting PRD approval
