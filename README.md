@@ -1,6 +1,6 @@
 # lean-llm-serve
 
-Lean self-hosting of one open-weight LLM for a small group: one admin and a few invited users. A small Python gateway puts an OpenAI-compatible chat-completions API in front of a llama.cpp engine and adds what a shared, self-paid model needs: two priority tiers (admin first, invited users on spare capacity), hand-issued API keys with quotas, per-tier retention, an in-service spend meter with a hard monthly budget, and a GPU that is created when work arrives and terminated when idle. A small browser chat page is served at `/chat`.
+Lean self-hosting of one open-weight LLM for a small group: one admin and a few invited users. A small Python gateway puts an OpenAI-compatible chat-completions API in front of a llama.cpp engine and adds what a shared, self-paid model needs: two priority tiers (admin first, invited users on spare capacity), hand-issued API keys with quotas, per-tier retention, a monthly budget (a prepaid provider cap, with an in-service spend meter that refuses new generation and stops the GPU at the limit), and a GPU that is created when work arrives and terminated when idle. A small browser chat page is served at `/chat`.
 
 For developers who want their own apps to call an open-weight model they host themselves, without a managed ML platform or an open-ended bill.
 
