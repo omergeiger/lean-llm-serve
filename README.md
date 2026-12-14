@@ -16,7 +16,7 @@ For developers who want their own apps to call an open-weight model they host th
 
 ## Quickstart (no GPU, no cloud)
 
-Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). Everything installs into a project virtual environment.
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/); the full test suite also needs Node.js 22 or newer (it runs the chat page's JavaScript tests). Everything installs into a project virtual environment.
 
 ```bash
 git clone https://github.com/omergeiger/lean-llm-serve.git

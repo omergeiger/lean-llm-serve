@@ -8,7 +8,7 @@ Roadmap: Milestone 1 (this repository) is LLM serving, and Milestone 1.5 adds th
 
 ## Quick start (no GPU, no cloud)
 
-From this directory, with Python 3.12 in a project virtual environment:
+From this directory, with Python 3.12 in a project virtual environment (the full test suite also needs Node.js 22 or newer for the chat page's JavaScript tests):
 
 ```
 uv venv --python 3.12 .venv
