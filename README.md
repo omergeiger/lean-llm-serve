@@ -6,7 +6,13 @@ For developers who want their own apps to call an open-weight model they host th
 
 **Status:** Prototype: tested locally with a mock engine; not deployed yet.
 
-<!-- VISUAL: the /chat page answering a prompt from a local run (mock engine), or a terminal trace of P0 and P1 requests with their tier headers -->
+![The /chat page on a local run with the mock engine: an admin key, the retention notice, one prompt and the mock's filler answer](projects/lean-llm-serve/docs/images/chat-page-mock.png)
+
+*The browser chat page on a local run. The mock engine answers with filler words; a real deployment puts the model there.*
+
+![Terminal trace: three invited (P1) requests and one admin (P0) request against two engine slots; the admin request is served at once while the invited ones queue](projects/lean-llm-serve/docs/images/priority-trace-mock.png)
+
+*Priority tiers on the mock engine ([`examples/priority_trace.py`](projects/lean-llm-serve/examples/priority_trace.py)): the admin request, sent last, takes the spare slot at once; invited requests wait their turn.*
 
 ## Quickstart (no GPU, no cloud)
 
