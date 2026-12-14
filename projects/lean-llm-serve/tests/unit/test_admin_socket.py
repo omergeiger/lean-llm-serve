@@ -67,6 +67,20 @@ def test_socket_is_mode_0600_owned_by_the_service_user_and_removed_stale_files_a
     run(go())
 
 
+def test_a_missing_data_dir_is_created_private_before_the_socket_is_bound(sockdir):
+    async def go():
+        path = os.path.join(sockdir, "data", "admin.sock")  # DATA_DIR not created yet (AUTH_MODE=test keeps the DB in memory)
+        srv = await Rig(path).start()
+        try:
+            assert stat.S_ISSOCK(os.lstat(path).st_mode)
+            assert stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode) == 0o700
+        finally:
+            srv.close()
+            await srv.wait_closed()
+
+    run(go())
+
+
 def test_commands_are_answered_one_json_line_and_each_is_audited_with_its_outcome(sockdir):
     async def go():
         r = Rig(os.path.join(sockdir, "a.sock"))

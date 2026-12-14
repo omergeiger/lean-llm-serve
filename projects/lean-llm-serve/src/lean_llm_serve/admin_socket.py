@@ -76,6 +76,8 @@ def commands(host: Any, budget: Any, alerts: Any = None) -> dict[str, Handler]:
 
 
 def _bind(path: str) -> socket.socket:
+    # DATA_DIR may not exist yet: AUTH_MODE=test keeps the DB in memory and never creates it
+    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     if os.path.lexists(path):
         if not stat.S_ISSOCK(os.lstat(path).st_mode):
             raise OSError("admin socket path exists and is not a socket")
